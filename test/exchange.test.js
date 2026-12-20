@@ -95,12 +95,12 @@ test('exchange: 401 without session, 403 without same-origin, 400 without token'
 test('link-token new link uses the global-constraint params', async () => {
   const p = fakePlaid();
   const res = mkRes();
-  await makeLink({ plaid: p, repo: fakeRepo(), decrypt, optionalProducts: ['recurring_transactions'], redirectUri: () => 'https://app.test/oauth-return' })(req({}), res);
+  await makeLink({ plaid: p, repo: fakeRepo(), decrypt, redirectUri: () => 'https://app.test/oauth-return' })(req({}), res);
   assert.equal(res.statusCode, 200);
   assert.deepEqual(JSON.parse(res.body), { link_token: 'link-sandbox-1' });
   const r = p.lastReq;
   assert.deepEqual(r.products, ['transactions']);
-  assert.deepEqual(r.optional_products, ['recurring_transactions']);
+  assert.equal(r.optional_products, undefined);
   assert.equal(r.transactions.days_requested, 730);
   assert.deepEqual(r.country_codes, ['US']);
   assert.equal(r.user.client_user_id, 'owner');
@@ -112,14 +112,14 @@ test('link-token new link uses the global-constraint params', async () => {
 test('link-token update mode passes decrypted token, omits products, never returns it', async () => {
   const p = fakePlaid();
   const res = mkRes();
-  await makeLink({ plaid: p, repo: fakeRepo(), decrypt, optionalProducts: ['recurring_transactions'], redirectUri: () => '' })(req({ itemId: 'item1' }), res);
+  await makeLink({ plaid: p, repo: fakeRepo(), decrypt, redirectUri: () => '' })(req({ itemId: 'item1' }), res);
   assert.equal(p.lastReq.access_token, 'access-sandbox-upd');
   assert.equal(p.lastReq.products, undefined);
   assert.ok(!res.body.includes('access-'));
 });
 
 test('link-token requires session and mutation', async () => {
-  const h = makeLink({ plaid: fakePlaid(), repo: fakeRepo(), decrypt, optionalProducts: [], redirectUri: () => '' });
+  const h = makeLink({ plaid: fakePlaid(), repo: fakeRepo(), decrypt, redirectUri: () => '' });
   let res = mkRes();
   await h(req({}, { headers: { host: 'app.test', origin: 'https://app.test', 'content-type': 'application/json' } }), res);
   assert.equal(res.statusCode, 401);
