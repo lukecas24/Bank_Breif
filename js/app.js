@@ -7,6 +7,7 @@
   var CONFIG = global.FD.CONFIG;
   var Store = global.FD.Store;
   var charts = global.FD.charts;
+  var trends = global.FD.trends;
   var esc = charts.escapeHTML;
   var money = charts.money;
 
@@ -15,6 +16,7 @@
     excluded: {},           // id → true
     month: null,            // 'YYYY-MM'
     page: 'dashboard',
+    trendRange: '12',       // '6' | '12' | 'all'
     ledgerMonth: 'all',
     ledgerQuery: '',
     ledgerAccount: 'all',
@@ -135,6 +137,7 @@
   function renderAll() {
     renderMonthSelect();
     renderDashboard();
+    renderTrends();
     renderLedger();
     renderCounts();
     $('#empty-state').hidden = state.transactions.length > 0;
@@ -214,6 +217,143 @@
     v.textContent = sign + money(value);
     node.classList.toggle('is-negative', kind === 'net' && value < 0);
     node.classList.toggle('is-positive', kind === 'net' && value > 0);
+  }
+
+  /* ---------------------------------------------------------------- trends */
+
+  function trendData() {
+    var limit = state.trendRange === 'all' ? null : +state.trendRange;
+    var months = trends.windowOf(state.transactions, limit);
+    var rows = trends.monthly(state.transactions, isExcluded, months);
+    var cats = trends.byCategory(state.transactions, isExcluded, months);
+    return {
+      months: months,
+      rows: rows,
+      cats: cats,
+      summary: trends.summary(rows),
+      change: trends.change(rows)
+    };
+  }
+
+  function signed(v) { return (v > 0 ? '+' : v < 0 ? '−' : '') + money(v); }
+
+  function pctText(p) {
+    if (p == null || !isFinite(p)) return '';
+    return (p > 0 ? '+' : '−') + Math.round(Math.abs(p) * 100) + '%';
+  }
+
+  function renderTrends() {
+    var d = trendData();
+    var s = d.summary;
+
+    $('#trend-span').textContent = d.months.length
+      ? s.months + ' month' + (s.months === 1 ? '' : 's') + ' with data · ' +
+        trends.monthLabel(d.months[0]) + ' – ' + trends.monthLabel(d.months[d.months.length - 1])
+      : 'No history yet.';
+
+    setStat('#trend-stat-income', s.avgIncome, 'income');
+    setStat('#trend-stat-spending', s.avgSpending, 'spending');
+    setStat('#trend-stat-net', s.avgNet, 'net');
+
+    $('#trend-stat-net .stat-note').textContent = s.savedShare == null
+      ? 'No income recorded in this range'
+      : (s.savedShare >= 0
+          ? 'Keeping ' + Math.round(s.savedShare * 100) + '% of income'
+          : 'Spending ' + Math.round(Math.abs(s.savedShare) * 100) + '% more than income');
+
+    /* Headline change: the latest month's spending against the one before. */
+    var c = d.change;
+    $('#trend-change').textContent = c
+      ? trends.monthShort(c.month, true) + ' spending ' + signed(c.spending.delta) +
+        (c.spending.pct == null ? '' : ' (' + pctText(c.spending.pct) + ')') +
+        ' vs ' + trends.monthShort(c.previousMonth, true)
+      : '';
+
+    charts.lines($('#chart-trend-lines'), {
+      months: d.months,
+      height: 290,
+      ariaLabel: 'Income, spending and net by month',
+      emptyText: 'Upload a CSV to start building a history.',
+      series: [
+        { key: 'income', label: 'Income', color: CONFIG.colors.income, values: d.rows.map(function (r) { return r.income; }) },
+        { key: 'spending', label: 'Spending', color: CONFIG.colors.spending, values: d.rows.map(function (r) { return r.spending; }) },
+        { key: 'net', label: 'Net', color: CONFIG.colors.net, signed: true, values: d.rows.map(function (r) { return r.net; }) }
+      ]
+    });
+
+    charts.stack($('#chart-trend-stack'), {
+      rows: d.cats.rows,
+      height: 268,
+      ariaLabel: 'Spending by category for each month',
+      emptyText: 'No spending in this range.'
+    });
+
+    $('#trend-stack-meta').textContent = d.cats.keys.length
+      ? d.cats.keys.length + ' categories' : '';
+
+    renderMovers(trends.movers(d.cats, 7), d.cats);
+    renderTrendTable(d.rows);
+  }
+
+  function renderMovers(list, cats) {
+    var host = $('#trend-movers');
+    var live = (cats.rows || []).filter(function (r) { return r.total > 0; });
+
+    if (!list.length) {
+      host.innerHTML = '<p class="viz-empty">' + (live.length < 2
+        ? 'Two months of spending are needed before anything can be compared.'
+        : 'Nothing moved in this range.') + '</p>';
+      $('#trend-movers-meta').textContent = '';
+      return;
+    }
+
+    var latest = live[live.length - 1];
+    $('#trend-movers-meta').textContent = trends.monthShort(latest.month, true) + ' vs average';
+
+    host.innerHTML = '<ul class="movers">' + list.map(function (m) {
+      var dir = m.delta > 0 ? 'up' : m.delta < 0 ? 'down' : 'flat';
+      return '<li class="mover">' +
+        '<i class="legend-swatch" style="background:' + m.color + '"></i>' +
+        '<span class="mover-label">' + esc(m.label) + '</span>' +
+        '<span class="mover-value">' + money(m.value) + '</span>' +
+        '<span class="mover-delta is-' + dir + '">' +
+          (dir === 'flat' ? '—' : signed(m.delta)) +
+        '</span>' +
+        '<span class="mover-base">avg ' + money(m.baseline) + '</span>' +
+      '</li>';
+    }).join('') + '</ul>';
+  }
+
+  function renderTrendTable(rows) {
+    var body = $('#trend-table-body');
+
+    if (!rows.length) {
+      body.innerHTML = '<tr class="ledger-empty"><td colspan="6">Nothing imported yet.</td></tr>';
+      $('#trend-table-meta').textContent = '';
+      return;
+    }
+
+    /* Newest first to read, but "vs prior" still means the month before it. */
+    var prior = {};
+    rows.forEach(function (r, i) { prior[r.month] = i > 0 ? rows[i - 1] : null; });
+
+    $('#trend-table-meta').textContent = rows.length + ' month' + (rows.length === 1 ? '' : 's');
+
+    body.innerHTML = rows.slice().reverse().map(function (r) {
+      var p = prior[r.month];
+      var delta = p ? r.net - p.net : null;
+      var deltaCell = delta == null ? '<span class="delta-none">—</span>'
+        : '<span class="delta is-' + (delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat') + '">' + signed(delta) + '</span>';
+
+      return '<tr' + (r.count ? '' : ' class="is-off"') + '>' +
+        '<td class="cell-month">' + esc(trends.monthLabel(r.month)) + '</td>' +
+        '<td class="cell-amount amount-in">' + (r.income ? money(r.income) : '—') + '</td>' +
+        '<td class="cell-amount">' + (r.spending ? money(r.spending) : '—') + '</td>' +
+        '<td class="cell-amount ' + (r.net < 0 ? 'amount-neg' : 'amount-in') + '">' + signed(r.net) + '</td>' +
+        '<td class="cell-amount">' + deltaCell + '</td>' +
+        '<td class="cell-count">' + r.count + '</td>' +
+      '</tr>';
+    }).join('');
   }
 
   /* ---------------------------------------------------------------- ledger */
@@ -336,6 +476,8 @@
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length) return;
 
+    if (isUploadOpen()) renderQueue(files);
+
     var readers = files.map(function (f) {
       return new Promise(function (resolve) {
         var r = new FileReader();
@@ -374,9 +516,11 @@
         renderAll();
         renderImportReport(reports);
         setBusy(false);
+        closeUpload();                    // the report behind it is the answer now
       });
     }).catch(function (e) {
       setBusy(false);
+      closeUpload();
       toast('Import failed: ' + e.message, 'error');
     });
   }
@@ -423,6 +567,92 @@
 
   function setBusy(on) {
     $('#drop-zone').classList.toggle('is-busy', !!on);
+    $('#upload-modal').classList.toggle('is-busy', !!on);
+  }
+
+  /* --------------------------------------------------------- upload dialog */
+
+  var lastFocus = null;
+
+  function isUploadOpen() { return !$('#upload-modal').hidden; }
+
+  function openUpload() {
+    if (isUploadOpen()) return;
+    lastFocus = document.activeElement;
+    var queue = $('#upload-queue');
+    queue.innerHTML = '';
+    queue.hidden = true;
+    $('#upload-modal').hidden = false;
+    document.body.classList.add('is-modal');
+    $('#upload-drop').focus();
+  }
+
+  function closeUpload() {
+    if (!isUploadOpen()) return;
+    $('#upload-modal').hidden = true;
+    $('#upload-drop').classList.remove('is-over');
+    document.body.classList.remove('is-modal');
+    if (lastFocus && lastFocus.focus) lastFocus.focus();
+    lastFocus = null;
+  }
+
+  function fileSize(bytes) {
+    if (typeof bytes !== 'number') return '';
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1048576) return Math.round(bytes / 1024) + ' KB';
+    return (bytes / 1048576).toFixed(1) + ' MB';
+  }
+
+  function renderQueue(files) {
+    var ul = $('#upload-queue');
+    ul.innerHTML = files.map(function (f) {
+      return '<li class="upload-item">' +
+        '<span class="upload-name">' + esc(f.name) + '</span>' +
+        '<span class="upload-size">' + fileSize(f.size) + '</span></li>';
+    }).join('');
+    ul.hidden = !files.length;
+  }
+
+  function wireUpload() {
+    var modal = $('#upload-modal');
+    var drop = $('#upload-drop');
+    var input = $('#file-input');
+
+    modal.addEventListener('click', function (e) {
+      if (e.target.closest('[data-action="close-upload"]')) closeUpload();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && isUploadOpen()) closeUpload();
+    });
+
+    /* The whole panel is one button, so Enter and Space open the picker too. */
+    drop.addEventListener('click', function () { input.click(); });
+
+    var depth = 0;
+    drop.addEventListener('dragenter', function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      depth++;
+      drop.classList.add('is-over');
+    });
+    drop.addEventListener('dragover', function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      e.dataTransfer.dropEffect = 'copy';
+    });
+    drop.addEventListener('dragleave', function (e) {
+      e.stopPropagation();
+      depth = Math.max(0, depth - 1);
+      if (!depth) drop.classList.remove('is-over');
+    });
+    drop.addEventListener('drop', function (e) {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();               // the window handler must not read it twice
+      depth = 0;
+      drop.classList.remove('is-over');
+      handleFiles(e.dataTransfer.files);
+    });
   }
 
   /* -------------------------------------------------------------- chrome */
@@ -447,16 +677,18 @@
           b.setAttribute('aria-selected', b === btn ? 'true' : 'false');
         });
         $('#page-dashboard').hidden = state.page !== 'dashboard';
+        $('#page-trends').hidden = state.page !== 'trends';
         $('#page-ledger').hidden = state.page !== 'ledger';
         charts.hideTip();
       });
     });
 
-    // Upload
+    // Upload — the button opens a dialog that takes a click or a drop
     var input = $('#file-input');
-    $('#btn-upload').addEventListener('click', function () { input.click(); });
-    $('#btn-upload-empty').addEventListener('click', function () { input.click(); });
+    $('#btn-upload').addEventListener('click', openUpload);
+    $('#btn-upload-empty').addEventListener('click', openUpload);
     input.addEventListener('change', function () { handleFiles(input.files); input.value = ''; });
+    wireUpload();
 
     // Drag and drop anywhere on the page; the overlay is purely visual.
     var dz = $('#drop-zone');
@@ -464,6 +696,7 @@
     window.addEventListener('dragenter', function (e) {
       if (!hasFiles(e)) return;
       e.preventDefault();
+      if (isUploadOpen()) return;        // the dialog is already showing a target
       dragDepth++;
       dz.classList.add('is-over');
     });
@@ -484,6 +717,13 @@
     $('#month-select').addEventListener('change', function (e) {
       state.month = e.target.value;
       renderDashboard();
+    });
+
+    // Trend range
+    $('#trend-range').addEventListener('change', function (e) {
+      state.trendRange = e.target.value;
+      charts.hideTip();
+      renderTrends();
     });
 
     // Ledger filters

@@ -409,6 +409,128 @@ button, input, select { font: inherit; color: inherit; }
 
 .viz-empty { color: var(--text-muted); font-size: 13.5px; margin: auto; }
 
+/* ------------------------------------------------------- plots (trends) */
+
+.plot-wrap { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+
+.plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.grid-line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
+.grid-line--zero { stroke: var(--border-hi); }
+
+.axis-text {
+  fill: var(--text-muted);
+  font-size: 10.5px;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.plot-line {
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.plot-dot { transition: r .1s ease; }
+.plot-dot.is-hot { r: 5; }
+
+.plot-guide {
+  stroke: var(--border-hi);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+  opacity: 0;
+  shape-rendering: crispEdges;
+}
+.plot-guide.is-on { opacity: 1; }
+
+.plot-hit { cursor: crosshair; }
+.plot-hit:focus { outline: none; }
+.plot-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.plot-legend {
+  list-style: none; margin: 0; padding: 0;
+  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  font-size: 12.5px; color: var(--text-dim);
+}
+.plot-legend li { display: flex; align-items: center; gap: 7px; }
+.plot-legend i { width: 9px; height: 9px; border-radius: 2px; display: block; }
+
+.stack-seg { transition: opacity .12s ease; cursor: default; }
+.plot:hover .stack-seg { opacity: .35; }
+.plot .stack-seg:hover,
+.plot .stack-seg:focus { opacity: 1; }
+
+.stack-cap {
+  fill: var(--text-muted);
+  font-size: 10px;
+  font-family: var(--font);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------------- movers list */
+
+.movers { list-style: none; margin: 0; padding: 0; width: 100%; align-self: flex-start; }
+
+.mover {
+  display: grid;
+  grid-template-columns: 9px minmax(0, 1fr) auto 84px;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--border);
+}
+.mover:last-child { border-bottom: 0; }
+
+.mover-label {
+  font-size: 13.5px; color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.mover-value { font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.mover-delta {
+  font-size: 13px; font-variant-numeric: tabular-nums;
+  text-align: right; color: var(--text-muted);
+}
+/* Up is more spending — the same warm hue the spending stat uses. */
+.mover-delta.is-up { color: var(--neg); }
+.mover-delta.is-down { color: var(--pos); }
+
+.mover-base {
+  grid-column: 2 / -1;
+  font-size: 11px; color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ------------------------------------------------------- month-by-month */
+
+.card--wide { margin-bottom: var(--gap); min-height: 0; }
+.cards--trend { grid-template-columns: 1.25fr minmax(300px, 0.75fr); margin-bottom: var(--gap); }
+.card-body--flush { padding: 14px 0 0; }
+.table-scroll--plain { border: 0; border-radius: 0; background: transparent; }
+.table-scroll--plain .ledger thead th { background: transparent; }
+
+.months-table .cell-month { white-space: nowrap; font-size: 14px; }
+.months-table .cell-count {
+  width: 110px; text-align: right;
+  font-size: 12.5px; color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.months-table th.cell-count { text-align: right; }
+.months-table .cell-amount { width: 140px; }
+.months-table tbody tr:last-child { border-bottom: 0; }
+.amount-neg { color: var(--neg); }
+
+.delta { font-variant-numeric: tabular-nums; }
+.delta.is-up { color: var(--pos); }          /* net rising is money kept */
+.delta.is-down { color: var(--neg); }
+.delta-none { color: var(--text-muted); }
+
 /* ------------------------------------------------------------------ tooltip */
 
 .viz-tip {
@@ -435,6 +557,20 @@ button, input, select { font: inherit; color: inherit; }
   letter-spacing: -0.02em; font-variant-numeric: tabular-nums;
 }
 .tip-sub { display: block; font-size: 11.5px; color: var(--text-muted); margin-top: 2px; }
+
+/* Multi-series readout: one row per line in the plot. */
+.viz-tip .tip-key + .tip-row { margin-top: 5px; }
+.tip-row {
+  display: grid;
+  grid-template-columns: 8px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 2px 0;
+}
+.tip-row i { width: 8px; height: 8px; border-radius: 2px; display: block; }
+.tip-row-label { color: var(--text-muted); }
+.tip-row-value { font-variant-numeric: tabular-nums; color: var(--text); }
 
 /* ------------------------------------------------------------------- ledger */
 
@@ -578,6 +714,135 @@ button, input, select { font: inherit; color: inherit; }
   display: block;
 }
 
+/* ------------------------------------------------------------ upload modal */
+
+body.is-modal { overflow: hidden; }
+
+.modal {
+  position: fixed; inset: 0;
+  z-index: 88;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.modal-backdrop {
+  position: absolute; inset: 0;
+  background: rgba(16, 15, 14, .74);
+  backdrop-filter: blur(2px);
+}
+
+.modal-card {
+  position: relative;
+  width: 100%;
+  max-width: 520px;
+  background: var(--surface);
+  border: 1px solid var(--border-hi);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, .6);
+  animation: modal-in .14s ease-out;
+}
+
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+
+.modal-head {
+  display: flex; align-items: center; gap: 12px;
+  margin-bottom: 16px;
+}
+.modal-head h2 { font-size: 15px; font-weight: 560; }
+
+.icon-btn {
+  appearance: none; background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+  margin-left: auto;
+  width: 28px; height: 28px; line-height: 1;
+  border-radius: var(--radius);
+  cursor: pointer; font-size: 12px;
+  transition: color .12s ease, background .12s ease, border-color .12s ease;
+}
+.icon-btn:hover { color: var(--text); background: var(--surface-hi); border-color: var(--border-hi); }
+
+/* The drop target is itself the button, so a click, Enter, Space or a
+   dropped file all land in the same place. */
+.drop-area {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  width: 100%;
+  padding: 40px 24px;
+  background: var(--surface-sunk);
+  border: 1.5px dashed var(--border-hi);
+  border-radius: var(--radius-lg);
+  color: var(--text-dim);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color .12s ease, background .12s ease, color .12s ease;
+}
+.drop-area:hover { border-color: #55514b; background: #1d1c1a; color: var(--text); }
+
+.drop-area.is-over {
+  border-color: var(--accent);
+  border-style: solid;
+  background: rgba(47, 134, 238, .09);
+  color: var(--text);
+}
+/* Children would otherwise steal dragleave and make the highlight flicker. */
+.drop-area * { pointer-events: none; }
+
+.drop-icon { width: 26px; height: 26px; color: var(--text-muted); }
+.drop-area.is-over .drop-icon { color: var(--accent); }
+
+.drop-title { font-size: 15px; font-weight: 500; letter-spacing: -0.015em; }
+.drop-sub { font-size: 13px; color: var(--text-muted); }
+.drop-link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+
+.upload-queue {
+  list-style: none; margin: 14px 0 0; padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.upload-item {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sunk);
+}
+.upload-item:last-child { border-bottom: 0; }
+.upload-name {
+  color: var(--text-dim);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.upload-size {
+  margin-left: auto; color: var(--text-muted);
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+.modal-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+/* Parsing: the panel goes quiet and says so. */
+.modal.is-busy .drop-area { opacity: .5; pointer-events: none; }
+.modal.is-busy .modal-card::after {
+  content: "Parsing…";
+  position: absolute; left: 0; right: 0; bottom: 14px;
+  text-align: center; font-size: 12.5px; color: var(--text-dim);
+}
+
 /* -------------------------------------------------------------------- toast */
 
 .toast {
@@ -617,6 +882,11 @@ button, input, select { font: inherit; color: inherit; }
   .ledger-actions { margin-left: 0; width: 100%; }
   .table-scroll { overflow-x: auto; }
   .ledger { min-width: 720px; }
+  .months-table { min-width: 620px; }
+  .modal { padding: 16px; align-items: flex-end; }
+  .modal-card { max-width: none; }
+  .drop-area { padding: 30px 18px; }
+  .mover { grid-template-columns: 9px minmax(0, 1fr) auto 70px; gap: 3px 8px; }
   .donut-wrap { flex-direction: column; align-items: stretch; gap: 18px; }
   .donut-ring { align-self: center; }
   /* Give the bar its full width instead of squeezing it between two labels. */

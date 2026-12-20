@@ -217,6 +217,278 @@
     container.appendChild(list);
   }
 
+  /* ------------------------------------------------------------ axis scale */
+
+  /* A domain that ends on a round number, so the gridline labels read
+     $0 / $500 / $1,000 rather than $0 / $437 / $874. */
+  function niceScale(lo, hi, wanted) {
+    lo = Math.min(0, lo);
+    hi = Math.max(0, hi);
+    if (hi === lo) hi = lo + 1;
+
+    var raw = (hi - lo) / (wanted || 4);
+    var mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    var norm = raw / mag;
+    var step = (norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10) * mag;
+
+    var min = Math.floor(lo / step) * step;
+    var max = Math.ceil(hi / step) * step;
+
+    var ticks = [];
+    for (var v = min; v <= max + step / 1000; v += step) ticks.push(Math.round(v * 1e6) / 1e6);
+    return { min: min, max: max, step: step, ticks: ticks };
+  }
+
+  /* Axis labels shed the year once it is already established to the left. */
+  function axisLabels(months) {
+    var T = global.FD.trends;
+    return months.map(function (m, i) {
+      var newYear = i === 0 || m.slice(0, 4) !== months[i - 1].slice(0, 4);
+      return T.monthShort(m, newYear);
+    });
+  }
+
+  /* ------------------------------------------------------------------ lines */
+
+  /* lines(el, { months, series:[{key,label,color,values}] })
+     One line per series over the same month axis. Hovering a month band
+     reads out every series at once — the comparison is the whole point, so
+     there is no per-line hit target to hunt for. */
+  function lines(container, opts) {
+    opts = opts || {};
+    container.innerHTML = '';
+
+    var months = opts.months || [];
+    var series = (opts.series || []).filter(function (s) { return s.values && s.values.length; });
+
+    if (!months.length || !series.length) {
+      container.appendChild(emptyState(opts.emptyText || 'Not enough history to chart yet.'));
+      return;
+    }
+
+    var W = 680, H = opts.height || 268;
+    var padL = 58, padR = 16, padT = 16, padB = 30;
+    var innerW = W - padL - padR, innerH = H - padT - padB;
+
+    var all = [];
+    series.forEach(function (s) { s.values.forEach(function (v) { all.push(v); }); });
+    var scale = niceScale(Math.min.apply(null, all), Math.max.apply(null, all), 4);
+
+    var yOf = function (v) { return padT + innerH - ((v - scale.min) / (scale.max - scale.min)) * innerH; };
+    var band = innerW / months.length;
+    var xOf = function (i) { return padL + band * (i + 0.5); };
+
+    var wrap = document.createElement('div');
+    wrap.className = 'plot-wrap';
+
+    var svg = el('svg', {
+      viewBox: '0 0 ' + W + ' ' + H,
+      class: 'plot', role: 'img',
+      preserveAspectRatio: 'xMidYMid meet',
+      'aria-label': opts.ariaLabel || 'Monthly trend'
+    });
+
+    // Gridlines and money labels
+    scale.ticks.forEach(function (t) {
+      var y = yOf(t);
+      svg.appendChild(el('line', {
+        x1: padL, x2: W - padR, y1: y, y2: y,
+        class: 'grid-line' + (t === 0 ? ' grid-line--zero' : '')
+      }));
+      var label = el('text', { x: padL - 10, y: y + 3.5, class: 'axis-text', 'text-anchor': 'end' });
+      label.textContent = moneyShort(t);
+      svg.appendChild(label);
+    });
+
+    // Month labels — thinned so they never collide
+    var every = Math.ceil(months.length / 12);
+    axisLabels(months).forEach(function (text, i) {
+      if (i % every !== 0 && i !== months.length - 1) return;
+      var label = el('text', { x: xOf(i), y: H - 10, class: 'axis-text', 'text-anchor': 'middle' });
+      label.textContent = text;
+      svg.appendChild(label);
+    });
+
+    // A guide that follows the hovered month
+    var guide = el('line', { y1: padT, y2: padT + innerH, class: 'plot-guide', x1: 0, x2: 0 });
+    svg.appendChild(guide);
+
+    // Series: line first, then its dots, so dots sit on top of every line
+    series.forEach(function (s) {
+      var d = s.values.map(function (v, i) { return (i ? 'L' : 'M') + xOf(i) + ',' + yOf(v); }).join(' ');
+      svg.appendChild(el('path', { d: d, fill: 'none', stroke: s.color, class: 'plot-line' }));
+    });
+
+    var dots = series.map(function (s) {
+      return s.values.map(function (v, i) {
+        var c = el('circle', { cx: xOf(i), cy: yOf(v), r: months.length > 18 ? 0 : 3, fill: s.color, class: 'plot-dot' });
+        svg.appendChild(c);
+        return c;
+      });
+    });
+
+    // One hit band per month
+    months.forEach(function (m, i) {
+      var hit = el('rect', {
+        x: padL + band * i, y: padT, width: band, height: innerH,
+        fill: 'transparent', class: 'plot-hit', tabindex: '0', role: 'listitem',
+        'aria-label': global.FD.trends.monthLabel(m) + ': ' + series.map(function (s) {
+          return s.label + ' ' + money(s.values[i]);
+        }).join(', ')
+      });
+
+      var body = function (e) {
+        guide.setAttribute('x1', xOf(i));
+        guide.setAttribute('x2', xOf(i));
+        guide.classList.add('is-on');
+        dots.forEach(function (row) { row.forEach(function (c, j) { c.classList.toggle('is-hot', j === i); }); });
+        showTip('<span class="tip-key">' + escapeHTML(global.FD.trends.monthLabel(m)) + '</span>' +
+          series.map(function (s) {
+            var v = s.values[i];
+            return '<span class="tip-row"><i style="background:' + s.color + '"></i>' +
+              '<span class="tip-row-label">' + escapeHTML(s.label) + '</span>' +
+              '<span class="tip-row-value">' + (s.signed && v > 0 ? '+' : (s.signed && v < 0 ? '−' : '')) + money(v) + '</span></span>';
+          }).join(''), e);
+      };
+
+      var off = function () {
+        guide.classList.remove('is-on');
+        dots.forEach(function (row) { row.forEach(function (c) { c.classList.remove('is-hot'); }); });
+        hideTip();
+      };
+
+      hit.addEventListener('mouseenter', body);
+      hit.addEventListener('mousemove', moveTip);
+      hit.addEventListener('mouseleave', off);
+      hit.addEventListener('focus', function () {
+        var r = hit.getBoundingClientRect();
+        body({ clientX: r.left + r.width / 2, clientY: r.top + 20 });
+      });
+      hit.addEventListener('blur', off);
+      if (opts.onSelect) hit.addEventListener('click', function () { opts.onSelect(m); });
+
+      svg.appendChild(hit);
+    });
+
+    wrap.appendChild(svg);
+    wrap.appendChild(seriesLegend(series));
+    container.appendChild(wrap);
+  }
+
+  function seriesLegend(series) {
+    var ul = document.createElement('ul');
+    ul.className = 'plot-legend';
+    series.forEach(function (s) {
+      var li = document.createElement('li');
+      li.innerHTML = '<i style="background:' + s.color + '"></i>' + escapeHTML(s.label);
+      ul.appendChild(li);
+    });
+    return ul;
+  }
+
+  /* ------------------------------------------------------------------ stack */
+
+  /* stack(el, { rows:[{ month, total, parts:[{key,label,color,value}] }] })
+     Stacked columns: each month's bar is the same category order bottom-up,
+     so a band's thickness is comparable straight down the row. */
+  function stack(container, opts) {
+    opts = opts || {};
+    container.innerHTML = '';
+
+    var rows = (opts.rows || []);
+    var max = rows.reduce(function (a, r) { return Math.max(a, r.total); }, 0);
+
+    if (!rows.length || !max) {
+      container.appendChild(emptyState(opts.emptyText || 'No spending in this range.'));
+      return;
+    }
+
+    var W = 680, H = opts.height || 268;
+    var padL = 58, padR = 16, padT = 16, padB = 30;
+    var innerW = W - padL - padR, innerH = H - padT - padB;
+
+    var scale = niceScale(0, max, 4);
+    var yOf = function (v) { return padT + innerH - (v / scale.max) * innerH; };
+    var band = innerW / rows.length;
+    var colW = Math.min(46, band * 0.64);
+
+    var wrap = document.createElement('div');
+    wrap.className = 'plot-wrap';
+
+    var svg = el('svg', {
+      viewBox: '0 0 ' + W + ' ' + H,
+      class: 'plot', role: 'img',
+      preserveAspectRatio: 'xMidYMid meet',
+      'aria-label': opts.ariaLabel || 'Spending by category per month'
+    });
+
+    scale.ticks.forEach(function (t) {
+      var y = yOf(t);
+      svg.appendChild(el('line', { x1: padL, x2: W - padR, y1: y, y2: y, class: 'grid-line' + (t === 0 ? ' grid-line--zero' : '') }));
+      var label = el('text', { x: padL - 10, y: y + 3.5, class: 'axis-text', 'text-anchor': 'end' });
+      label.textContent = moneyShort(t);
+      svg.appendChild(label);
+    });
+
+    var every = Math.ceil(rows.length / 12);
+    axisLabels(rows.map(function (r) { return r.month; })).forEach(function (text, i) {
+      if (i % every !== 0 && i !== rows.length - 1) return;
+      var label = el('text', { x: padL + band * (i + 0.5), y: H - 10, class: 'axis-text', 'text-anchor': 'middle' });
+      label.textContent = text;
+      svg.appendChild(label);
+    });
+
+    rows.forEach(function (r, i) {
+      var x = padL + band * (i + 0.5) - colW / 2;
+      var cursor = 0;
+
+      r.parts.forEach(function (p) {
+        if (p.value <= 0) return;
+        var y0 = yOf(cursor + p.value);
+        var y1 = yOf(cursor);
+        cursor += p.value;
+
+        var h = Math.max(1, y1 - y0 - (r.parts.length > 1 ? 1 : 0));   // hairline between bands
+        var seg = el('rect', {
+          x: x, y: y0, width: colW, height: h, fill: p.color,
+          class: 'stack-seg', tabindex: '0', role: 'listitem',
+          'aria-label': global.FD.trends.monthLabel(r.month) + ', ' + p.label + ', ' + money(p.value)
+        });
+
+        var body = function (e) {
+          showTip('<span class="tip-key"><i style="background:' + p.color + '"></i>' + escapeHTML(p.label) + '</span>' +
+            '<span class="tip-val">' + money(p.value) + '</span>' +
+            '<span class="tip-sub">' + escapeHTML(global.FD.trends.monthLabel(r.month)) + ' · ' +
+            Math.round(p.value / r.total * 100) + '% of ' + money(r.total) + '</span>', e);
+        };
+
+        seg.addEventListener('mouseenter', body);
+        seg.addEventListener('mousemove', moveTip);
+        seg.addEventListener('mouseleave', hideTip);
+        seg.addEventListener('focus', function () {
+          var b = seg.getBoundingClientRect();
+          body({ clientX: b.left + b.width / 2, clientY: b.top });
+        });
+        seg.addEventListener('blur', hideTip);
+
+        svg.appendChild(seg);
+      });
+
+      // Running total above the column, when there is room for it
+      if (band > 44) {
+        var cap = el('text', {
+          x: padL + band * (i + 0.5), y: yOf(r.total) - 6,
+          class: 'stack-cap', 'text-anchor': 'middle'
+        });
+        cap.textContent = moneyShort(r.total);
+        svg.appendChild(cap);
+      }
+    });
+
+    wrap.appendChild(svg);
+    container.appendChild(wrap);
+  }
+
   /* ----------------------------------------------------------------- shared */
 
   function emptyState(text) {
@@ -233,5 +505,9 @@
   }
 
   global.FD = global.FD || {};
-  global.FD.charts = { donut: donut, bars: bars, money: money, moneyShort: moneyShort, escapeHTML: escapeHTML, hideTip: hideTip };
+  global.FD.charts = {
+    donut: donut, bars: bars, lines: lines, stack: stack,
+    money: money, moneyShort: moneyShort, escapeHTML: escapeHTML,
+    hideTip: hideTip, niceScale: niceScale
+  };
 })(window);

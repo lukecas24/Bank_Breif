@@ -18,6 +18,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Pages">
     <button class="tab is-active" data-page="dashboard" role="tab" aria-selected="true">Dashboard</button>
+    <button class="tab" data-page="trends" role="tab" aria-selected="false">Trends</button>
     <button class="tab" data-page="ledger" role="tab" aria-selected="false">Ledger</button>
   </nav>
 
@@ -63,7 +64,7 @@
          Columns are detected automatically and overlapping date ranges are
          de-duplicated, so you can upload the same range twice without
          double-counting.</p>
-      <button id="btn-upload-empty" class="btn btn-primary btn-lg">Choose files</button>
+      <button id="btn-upload-empty" class="btn btn-primary btn-lg">Upload CSV</button>
       <p class="empty-note">Nothing leaves your browser. No account, no upload, no API calls.</p>
     </div>
   </section>
@@ -120,7 +121,91 @@
       </div>
     </section>
 
-    <!-- ================================================== PAGE 2 — LEDGER -->
+    <!-- ================================================== PAGE 2 — TRENDS -->
+    <section id="page-trends" role="tabpanel" aria-label="Trends" hidden>
+
+      <div class="dash-head">
+        <label class="month-picker">
+          <span class="month-picker-label">Range</span>
+          <select id="trend-range" aria-label="Number of months to show">
+            <option value="6">Last 6 months</option>
+            <option value="12" selected>Last 12 months</option>
+            <option value="all">All months</option>
+          </select>
+        </label>
+        <p id="trend-span" class="dash-hint"></p>
+      </div>
+
+      <div class="stats">
+        <div id="trend-stat-income" class="stat stat--income">
+          <span class="stat-label">Average income</span>
+          <span class="stat-value">$0.00</span>
+          <span class="stat-note">Per month with data</span>
+        </div>
+        <div id="trend-stat-spending" class="stat stat--spending">
+          <span class="stat-label">Average spending</span>
+          <span class="stat-value">$0.00</span>
+          <span class="stat-note">Per month with data</span>
+        </div>
+        <div id="trend-stat-net" class="stat stat--net">
+          <span class="stat-label">Average net</span>
+          <span class="stat-value">$0.00</span>
+          <span class="stat-note"></span>
+        </div>
+      </div>
+
+      <section class="card card--wide">
+        <header class="card-head">
+          <h2>Income, spending and net</h2>
+          <span id="trend-change" class="card-meta"></span>
+        </header>
+        <div id="chart-trend-lines" class="card-body"></div>
+      </section>
+
+      <div class="cards cards--trend">
+        <section class="card">
+          <header class="card-head">
+            <h2>Spending by category</h2>
+            <span id="trend-stack-meta" class="card-meta"></span>
+          </header>
+          <div id="chart-trend-stack" class="card-body"></div>
+        </section>
+
+        <section class="card">
+          <header class="card-head">
+            <h2>What moved</h2>
+            <span id="trend-movers-meta" class="card-meta"></span>
+          </header>
+          <div id="trend-movers" class="card-body"></div>
+        </section>
+      </div>
+
+      <section class="card card--wide">
+        <header class="card-head">
+          <h2>Month by month</h2>
+          <span id="trend-table-meta" class="card-meta"></span>
+        </header>
+        <div class="card-body card-body--flush">
+          <div class="table-scroll table-scroll--plain">
+            <table class="ledger months-table">
+              <thead>
+                <tr>
+                  <th scope="col">Month</th>
+                  <th scope="col" class="cell-amount">Income</th>
+                  <th scope="col" class="cell-amount">Spending</th>
+                  <th scope="col" class="cell-amount">Net</th>
+                  <th scope="col" class="cell-amount">vs prior</th>
+                  <th scope="col" class="cell-count">Transactions</th>
+                </tr>
+              </thead>
+              <tbody id="trend-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ================================================== PAGE 3 — LEDGER -->
     <section id="page-ledger" role="tabpanel" aria-label="Ledger" hidden>
       <div class="ledger-head">
         <div class="ledger-filters">
@@ -155,6 +240,34 @@
   </div>
 </main>
 
+<!-- ==================================================== UPLOAD CSV DIALOG -->
+<div id="upload-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-action="close-upload"></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="upload-title" aria-describedby="upload-note">
+    <header class="modal-head">
+      <h2 id="upload-title">Upload CSV</h2>
+      <button type="button" class="icon-btn" data-action="close-upload" aria-label="Close">&#10005;</button>
+    </header>
+
+    <button type="button" id="upload-drop" class="drop-area">
+      <svg class="drop-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 16V4"/><path d="m7.5 8.5 4.5-4.5 4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 0 0 5.5 20h13a1.5 1.5 0 0 0 1.5-1.5V15"/>
+      </svg>
+      <span class="drop-title">Drag and drop CSV files here</span>
+      <span class="drop-sub">or <span class="drop-link">choose from your computer</span></span>
+    </button>
+
+    <ul id="upload-queue" class="upload-queue" hidden></ul>
+
+    <p id="upload-note" class="modal-note">
+      Checking, credit card, any bank. Columns are detected automatically and
+      overlapping date ranges are de-duplicated, so uploading the same range
+      twice will not double-count. Nothing leaves your browser.
+    </p>
+  </div>
+</div>
+
 <div id="drop-zone" class="dropzone" aria-hidden="true"><span>Drop CSV files anywhere</span></div>
 <div id="toast" class="toast" role="status"></div>
 <input id="file-input" type="file" accept=".csv,text/csv,text/plain" multiple hidden>
@@ -164,6 +277,7 @@
 <script src="js/csv.js"></script>
 <script src="js/parse.js"></script>
 <script src="js/classify.js"></script>
+<script src="js/trends.js"></script>
 <script src="js/store.js"></script>
 <script src="js/charts.js"></script>
 <script src="js/app.js"></script>
