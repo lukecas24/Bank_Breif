@@ -96,7 +96,8 @@ export default async function handler(req, res) {
     ]);
     real = makeHandler({
       get plaid() { return c.plaid(); },
-      repo, syncItem, now: () => Date.now(),
+      repo, now: () => Date.now(),
+      syncItem: (itemId) => syncItem({ plaid: c.plaid(), repo, itemId, now: () => Date.now() }),
     });
   }
   return real(req, res);
