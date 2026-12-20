@@ -38,3 +38,10 @@ test('inferRole', () => {
   assert.equal(inferRole({ type: 'depository', subtype: 'savings' }, 'ins_9'), 'other');
   assert.equal(inferRole({ type: 'investment' }, null), 'other');
 });
+
+test('log drops non-scalar field values', () => {
+  const out = capture(() => log.info('x', { item_id: { token: 'access-nested' }, count: [1], status: 200 }));
+  assert.doesNotMatch(out, /access-nested|token/);
+  assert.match(out, /"status":200/);
+  assert.doesNotMatch(out, /item_id|count/);
+});

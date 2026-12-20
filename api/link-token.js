@@ -14,6 +14,8 @@ export function makeHandler(deps) {
         country_codes: ['US'],
         user: { client_user_id: 'owner' },
       };
+      const ru = redirectUri();
+      if (ru) base.redirect_uri = ru;
       let request;
       if (body.itemId) {
         const secret = await repo.getItemSecret(String(body.itemId));
@@ -25,8 +27,6 @@ export function makeHandler(deps) {
           products: ['transactions'],
           transactions: { days_requested: 730 },
         };
-        const ru = redirectUri();
-        if (ru) request.redirect_uri = ru;
       }
       const r = await plaid.link.createToken(request);
       return json(res, 200, { link_token: r.link_token });

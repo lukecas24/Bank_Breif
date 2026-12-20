@@ -56,8 +56,8 @@ test('exchange encrypts token, saves accounts with roles, response has no token'
   assert.deepEqual(JSON.parse(res.body), { itemId: 'item1' });
   assert.ok(!res.body.includes('access-'));
   assert.ok(repo.items[0].accessTokenEnc.startsWith('v1:'));
-  assert.equal(decrypt(repo.items[0].accessTokenEnc), 'access-sandbox-xyz');
-  assert.equal(repo.items[0].institutionName, 'Venmo Inc');
+  assert.equal(decrypt(repo.items.at(-1).accessTokenEnc), 'access-sandbox-xyz');
+  assert.equal(repo.items.at(-1).institutionName, 'Venmo Inc');
   assert.deepEqual(repo.accounts.map((a) => a.role), ['venmo', 'credit']);
   assert.equal(synced, 'item1');
 });
@@ -74,7 +74,7 @@ test('syncItem failure is logged without secrets and does not fail exchange', as
     });
   } finally { console.error = orig; }
   assert.deepEqual(out, { itemId: 'item1' });
-  assert.equal(repo.items.length, 1);
+  assert.equal(repo.items.length, 2);
   assert.match(lines.join(), /INTERNAL/);
   assert.doesNotMatch(lines.join(), /access-/);
 });
@@ -126,4 +126,50 @@ test('link-token requires session and mutation', async () => {
   res = mkRes();
   await h(req({}, { method: 'GET' }), res);
   assert.equal(res.statusCode, 403);
+});
+
+function captureErr() {
+  const lines = []; const orig = console.error;
+  console.error = (...a) => lines.push(a.join(' '));
+  return { lines, restore: () => { console.error = orig; } };
+}
+
+test('accounts.get throws: item already saved with v1 token, 500 fixed body, no leak', async () => {
+  const repo = fakeRepo(); const cap = captureErr(); const res = mkRes();
+  let removed = false;
+  const p = fakePlaid({
+    accounts: { get: async () => { throw Object.assign(new Error('boom access-sandbox-xyz'), { statusCode: 500, body: { error_code: 'INTERNAL_SERVER_ERROR' } }); } },
+  });
+  p.item.remove = async () => { removed = true; };
+  try {
+    await makeExchange({ plaid: p, repo, syncItem: async () => {}, now: () => NOW })(req({ public_token: 'p' }), res);
+  } finally { cap.restore(); }
+  assert.equal(res.statusCode, 500);
+  assert.deepEqual(JSON.parse(res.body), { error: 'exchange failed' });
+  assert.ok(repo.items[0].accessTokenEnc.startsWith('v1:'));
+  assert.equal(removed, false);
+  assert.ok(!res.body.includes('access-'));
+  assert.doesNotMatch(cap.lines.join(), /access-/);
+});
+
+test('saveItem throws: item.remove called with the token, 500', async () => {
+  const repo = fakeRepo(); repo.saveItem = async () => { throw new Error('db down'); };
+  const cap = captureErr(); const res = mkRes();
+  let removedWith = null;
+  const p = fakePlaid();
+  p.item.remove = async (r) => { removedWith = r.access_token; };
+  try {
+    await makeExchange({ plaid: p, repo, syncItem: async () => {}, now: () => NOW })(req({ public_token: 'p' }), res);
+  } finally { cap.restore(); }
+  assert.equal(res.statusCode, 500);
+  assert.equal(removedWith, 'access-sandbox-xyz');
+  assert.ok(!res.body.includes('access-'));
+  assert.doesNotMatch(cap.lines.join(), /access-/);
+});
+
+test('link-token update mode also sends redirect_uri', async () => {
+  const p = fakePlaid(); const res = mkRes();
+  await makeLink({ plaid: p, repo: fakeRepo(), decrypt, redirectUri: () => 'https://app.test/oauth-return' })(req({ itemId: 'item1' }), res);
+  assert.equal(p.lastReq.redirect_uri, 'https://app.test/oauth-return');
+  assert.equal(p.lastReq.access_token, 'access-sandbox-upd');
 });

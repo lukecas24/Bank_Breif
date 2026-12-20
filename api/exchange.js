@@ -8,6 +8,19 @@ export async function exchangePublicToken({ plaid, repo, syncItem, publicToken, 
   const itemId = ex.item_id;
   const accessToken = ex.access_token;
 
+  // Persist the encrypted token first so a later failure never orphans a live Item.
+  try {
+    await repo.saveItem({ itemId, accessTokenEnc: encrypt(accessToken), status: 'ok' });
+  } catch (err) {
+    log.error('save item failed; removing item', err, { item_id: itemId });
+    try {
+      await plaid.item.remove({ access_token: accessToken });
+    } catch (rmErr) {
+      log.error('item remove failed', rmErr, { item_id: itemId });
+    }
+    throw err;
+  }
+
   const acc = await plaid.accounts.get({ access_token: accessToken });
   const institutionId = acc.item?.institution_id ?? null;
   let institutionName = null;
