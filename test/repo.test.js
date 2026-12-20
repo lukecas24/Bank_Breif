@@ -1,0 +1,148 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeRepo } from '../lib/finance/repo.js';
+
+// Tiny chainable fake of the supabase-js query builder. Records every call and
+// resolves with whatever `respond(call)` returns ({data, error, count}).
+function fakeClient(respond = () => ({ data: [], error: null })) {
+  const calls = [];
+  const client = {
+    calls,
+    from(table) {
+      const call = { table, op: 'select', cols: null, payload: null, filters: [], opts: null };
+      calls.push(call);
+      const b = {
+        select(cols, opts) { if (call.op === 'select') call.cols = cols; call.opts = opts; return b; },
+        insert(p) { call.op = 'insert'; call.payload = p; return b; },
+        upsert(p, opts) { call.op = 'upsert'; call.payload = p; call.opts = opts; return b; },
+        update(p) { call.op = 'update'; call.payload = p; return b; },
+        delete() { call.op = 'delete'; return b; },
+        eq(c, v) { call.filters.push(['eq', c, v]); return b; },
+        in(c, v) { call.filters.push(['in', c, v]); return b; },
+        is(c, v) { call.filters.push(['is', c, v]); return b; },
+        gte(c, v) { call.filters.push(['gte', c, v]); return b; },
+        order() { return b; },
+        limit() { return b; },
+        maybeSingle() { call.single = true; return b; },
+        single() { call.single = true; return b; },
+        then(res, rej) { return Promise.resolve(respond(call)).then(res, rej); },
+      };
+      return b;
+    },
+    rpc(fn, args) {
+      const call = { table: null, op: 'rpc', fn, args, filters: [] };
+      calls.push(call);
+      return Promise.resolve(respond(call));
+    },
+  };
+  return client;
+}
+
+const txRow = {
+  id: 't1', account_id: 'a1', source: 'plaid', date: '2026-03-01', authorized_date: null,
+  name: 'STARBUCKS', merchant_name: 'Starbucks', original_description: 'STARBUCKS #1',
+  amount: -4.33, pfc_primary: 'FOOD_AND_DRINK', pfc_detailed: 'FOOD_AND_DRINK_COFFEE',
+  pending: false, pending_transaction_id: null, counterparty_name: null, hint_category: 'food',
+};
+
+test('transaction round-trip maps camelCase <-> snake_case', async () => {
+  const c = fakeClient((call) => (call.op === 'select' ? { data: [txRow], error: null } : { data: null, error: null }));
+  const repo = makeRepo(c);
+  await repo.upsertTransactions([{
+    id: 't1', accountId: 'a1', source: 'plaid', date: '2026-03-01', authorizedDate: null,
+    name: 'STARBUCKS', merchantName: 'Starbucks', originalDescription: 'STARBUCKS #1', amount: -4.33,
+    pfcPrimary: 'FOOD_AND_DRINK', pfcDetailed: 'FOOD_AND_DRINK_COFFEE', pending: false,
+    pendingTransactionId: null, counterpartyName: null, hintCategory: 'food',
+  }]);
+  const up = c.calls.find((x) => x.op === 'upsert');
+  assert.equal(up.table, 'fin_transactions');
+  assert.equal(up.payload[0].account_id, 'a1');
+  assert.equal(up.payload[0].merchant_name, 'Starbucks');
+  assert.equal(up.payload[0].hint_category, 'food');
+  assert.equal('accountId' in up.payload[0], false);
+
+  const [tx] = await repo.getTransactions();
+  assert.equal(tx.accountId, 'a1');
+  assert.equal(tx.merchantName, 'Starbucks');
+  assert.equal(tx.originalDescription, 'STARBUCKS #1');
+  assert.equal(tx.pfcDetailed, 'FOOD_AND_DRINK_COFFEE');
+  assert.equal(tx.pendingTransactionId, null);
+  assert.equal(tx.hintCategory, 'food');
+  assert.equal(tx.amount, -4.33);
+});
+
+test('getItems never selects access_token_enc', async () => {
+  const c = fakeClient(() => ({
+    data: [{ item_id: 'i1', institution_id: 'ins_1', institution_name: 'Bank', status: 'ok', error_code: null, last_synced_at: null, created_at: 'x', removed_at: null }],
+    error: null,
+  }));
+  const items = await makeRepo(c).getItems();
+  const sel = c.calls.find((x) => x.table === 'fin_plaid_items');
+  assert.ok(sel.cols && sel.cols !== '*');
+  assert.ok(!/access_token_enc/.test(sel.cols));
+  assert.equal(items[0].itemId, 'i1');
+  assert.equal(items[0].institutionName, 'Bank');
+  assert.equal('accessTokenEnc' in items[0], false);
+});
+
+test('getItemSecret returns accessTokenEnc and cursor', async () => {
+  const c = fakeClient(() => ({ data: { access_token_enc: 'v1:abc', cursor: 'cur' }, error: null }));
+  assert.deepEqual(await makeRepo(c).getItemSecret('i1'), { accessTokenEnc: 'v1:abc', cursor: 'cur' });
+});
+
+test('deleteItemCascade clears reimbursements on both columns, children first', async () => {
+  const c = fakeClient((call) => {
+    if (call.table === 'fin_accounts' && call.op === 'select') return { data: [{ id: 'a1' }], error: null };
+    if (call.table === 'fin_transactions' && call.op === 'select') return { data: [{ id: 't1' }, { id: 't2' }], error: null };
+    if (call.table === 'fin_income_sources' && call.op === 'select') return { data: [{ id: 's1' }], error: null };
+    return { data: [], error: null };
+  });
+  await makeRepo(c).deleteItemCascade('i1');
+  const dels = c.calls.filter((x) => x.op === 'delete');
+  const reimb = dels.filter((x) => x.table === 'fin_reimbursements');
+  const cols = reimb.flatMap((x) => x.filters.map((f) => f[1]));
+  assert.ok(cols.includes('venmo_tx_id'));
+  assert.ok(cols.includes('charge_tx_id'));
+  const order = dels.map((x) => x.table);
+  const last = (t) => order.lastIndexOf(t);
+  assert.ok(last('fin_reimbursements') < order.indexOf('fin_transactions'));
+  assert.ok(last('fin_decisions') < order.indexOf('fin_transactions'));
+  assert.ok(order.indexOf('fin_transactions') < order.indexOf('fin_accounts'));
+  assert.ok(order.indexOf('fin_accounts') < order.indexOf('fin_plaid_items'));
+  assert.ok(dels.some((x) => x.table === 'fin_income_sources'));
+  assert.ok(dels.some((x) => x.table === 'app_state'));
+});
+
+test('moveTxReferences updates decisions and both reimbursement columns', async () => {
+  const c = fakeClient();
+  await makeRepo(c).moveTxReferences('old', 'new');
+  const ups = c.calls.filter((x) => x.op === 'update');
+  assert.ok(ups.some((x) => x.table === 'fin_decisions' && x.payload.tx_id === 'new'));
+  assert.ok(ups.some((x) => x.table === 'fin_reimbursements' && x.payload.venmo_tx_id === 'new'));
+  assert.ok(ups.some((x) => x.table === 'fin_reimbursements' && x.payload.charge_tx_id === 'new'));
+});
+
+test('getDecisions returns a Map keyed by txId', async () => {
+  const c = fakeClient(() => ({ data: [{ tx_id: 't1', sort_state: 'income', user_category: null, income_source_id: 's1', excluded: false }], error: null }));
+  const m = await makeRepo(c).getDecisions();
+  assert.ok(m instanceof Map);
+  assert.deepEqual(m.get('t1'), { txId: 't1', sortState: 'income', userCategory: null, incomeSourceId: 's1', excluded: false });
+});
+
+test('tryLock calls the atomic rpc and returns its boolean', async () => {
+  const c = fakeClient(() => ({ data: true, error: null }));
+  assert.equal(await makeRepo(c).tryLock('sync', 120000), true);
+  const r = c.calls[0];
+  assert.equal(r.fn, 'app_try_lock');
+  assert.deepEqual(r.args, { p_key: 'sync', p_ttl_ms: 120000 });
+});
+
+test('errors throw without leaking row data', async () => {
+  const c = fakeClient(() => ({ data: null, error: { message: 'boom' } }));
+  await assert.rejects(() => makeRepo(c).getAccounts(), /boom/);
+});
+
+test('recentFailures returns the count', async () => {
+  const c = fakeClient(() => ({ data: null, count: 3, error: null }));
+  assert.equal(await makeRepo(c).recentFailures('2026-01-01T00:00:00Z'), 3);
+});
