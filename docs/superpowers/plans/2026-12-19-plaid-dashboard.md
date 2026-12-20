@@ -73,9 +73,16 @@ before any task. Section numbers below (§) refer to it.
   - Income source band: ±25%.
   - Subscription fallback: ≥3 charges, amounts within 10%, intervals 25–35 days.
   - Dashboard: weekly view shows 26 Monday-start weeks; monthly shows 12 months.
-- **Categories:**
-  - `order`: `['groceries','food & drink','transport','subscriptions','personal','shopping','other','fees']`.
-  - Existing colours are unchanged. `fees` needs a new validated colour (Task 12).
+- **Categories (Luke's design, spec §6 + §8.1):**
+  - `order`: `['food','shopping','groceries','transport','entertainment','subscriptions','travel','other','fees']`.
+  - Old keys are remapped wherever they appear (CSV classifier, old Supabase
+    rows): `food & drink` → `food`, `personal` → `other`.
+- **Look:** Luke's "Palette A" theme (spec §8.1).
+  - Tokens and colours are copied exactly from his `theme.css`/`categories.ts`
+    (Downloads, also uploaded in chat).
+  - **No design colour changes without Luke's approval.**
+  - Inter is self-hosted; there is no Google Fonts request.
+  - Dark is the default, with a light-mode switch in Settings.
 - **Git and deploys:**
   - Work on branch `feature/plaid-dashboard`. Pushing that branch is allowed at
     any time (Preview deploys).
@@ -465,15 +472,15 @@ test/run.cjs (renamed)  test/*.test.js  test/fixtures/*.json
   - `PFC_CATEGORY_MAP` (PFC detailed or primary → canonical category; detailed
     wins):
     - `FOOD_AND_DRINK_GROCERIES` → `groceries`
-    - `FOOD_AND_DRINK` → `food & drink`
-    - `TRANSPORTATION` and `TRAVEL` → `transport`
-    - `GENERAL_SERVICES_SUBSCRIPTION`... → `subscriptions` (check the exact names
-      against the PFC CSV in Plaid docs)
-    - `PERSONAL_CARE` → `personal`
+    - `FOOD_AND_DRINK` → `food`
     - `GENERAL_MERCHANDISE` → `shopping`
+    - `TRANSPORTATION` → `transport`
+    - `ENTERTAINMENT` → `entertainment`
+    - `TRAVEL` → `travel`
+    - subscription-type detailed codes → `subscriptions` (confirm the exact codes
+      against Plaid's PFC taxonomy via Context7 `/websites/plaid_api`)
     - `BANK_FEES` → `fees`
-    - `RENT_AND_UTILITIES` → `other`
-    - default → `other`
+    - default (incl. `PERSONAL_CARE` and `RENT_AND_UTILITIES`) → `other`
   - `SPENDING_PFC_PRIMARIES`: the primaries above except INCOME, TRANSFER_*,
     LOAN_PAYMENTS and BANK_FEES
 - Produces (`classify.js`):
@@ -526,7 +533,7 @@ rows live only in `fin_csv_review` until resolved (Task 10).
   - **Two identical charges:** two `chk −4.33 'Starbucks'` the same day and one
     `ven +4.33` from the bank → at most one pairs.
   - **Refunds:** `cc +25 FOOD_AND_DRINK` → `refund`, `net −25`, category
-    `food & drink`. `chk +25 GENERAL_MERCHANDISE` → `refund` (rule 9).
+    `food`. `chk +25 GENERAL_MERCHANDISE` → `refund` (rule 9).
   - **Checking deposits:** `chk +2000 INCOME_WAGES` → `income`.
     `chk +150 TRANSFER_IN` unpaired, no source → `to_sort`. `chk +5 OTHER` →
     `to_sort`.
@@ -655,6 +662,8 @@ Dashboard = {
     match, or merchant match with dates 1–3 days apart).
   - Each existing tx is consumed by at most one CSV row.
   - CSV rows already present by `csv:<dedupeKey>` id go to `present`.
+  - Old category keys from the browser classifier are remapped (`food & drink` →
+    `food`, `personal` → `other`) before storing `hintCategory`.
   - Field mapping for inserted rows:
     - `id 'csv:'+dedupeKey`, `source 'csv'`, `hintCategory = category`
     - `pfcPrimary`:
@@ -736,9 +745,19 @@ Dashboard = {
   - `js/ui/charts.js` (moved from `js/charts.js`), `js/ui/drawer.js`, `js/ui/components.js`
   - `js/settings.js`, `js/health.js`
   - `css/finance.css`, `oauth-return.html`
+  - `fonts/InterVariable.woff2`, `fonts/OFL.txt`
 - Delete: `js/store.js`, `js/supabase.config.js`, `js/charts.js`
-- Modify: `index.html`, `js/app.js` (split; see Task 13), `js/config.js`
-  (add `fees` to order, labels and colours), `vercel.json` (CSP)
+- Modify:
+  - `index.html`, `js/app.js` (split; see Task 13), `vercel.json` (CSP)
+  - `css/styles.css`: rewritten onto Palette A tokens and building blocks, plus
+    the `[data-theme="light"]` overrides
+  - `js/config.js`:
+    - new category `order`, labels and colours for both themes
+    - `cardCategoryMap` and `merchantMap` moved to the new keys
+  - `test/run.cjs`: legacy expectations updated to the new keys:
+    - Equinox → `other`
+    - Walgreens → `other`
+    - Delta (card "Travel") → `travel`
 
 **Interfaces:**
 - Produces: `FD.router.register(section:{id, label, tabs:[{id, label, render(el, ctx)}] | null, render?})`.
@@ -758,19 +777,38 @@ Dashboard = {
 - Produces: `FD.plaidLink.open({itemId?})`. It loads the Link script once,
   requests `/api/link-token`, and on success posts `/api/exchange` (new) or
   `/api/sync` (update mode), then reloads data.
+- Charts are restyled per spec §8.1:
+  - line: stroke 3, gradient area 0.32 → 0
+  - donut: inner radius 72%, 1.5° gaps, no stroke
+  - `--grid` gridlines
+  - colours read from config for the active theme, re-rendered on theme switch
 - Settings sections:
   - **Connections → Plaid:** items, status, accounts with role select, Link new,
     Re-login (when `login_required`), Unlink with confirm text that includes
     "On Plaid's Trial plan this does not free one of your 10 connection slots".
   - **Finance:** savings goal form, income sources list.
+  - **Appearance:** Dark / Light switch.
   - **Sign out.**
 - The Health page is one card: "Health — coming later. WHOOP and habits will
   live here."
 
-- [ ] **Step 1: Pick the `fees` colour.** Load the `dataviz` skill and run its
-  palette validator over the 7 existing colours plus a candidate for `fees`
-  (dark band, chroma floor, ≥3:1 on `#262624`, adjacent CVD separation).
-  Record the chosen hex and the validator output in the commit message.
+- [ ] **Step 1: Run the colour check. Flag only; stop for Luke.**
+  - Load the `dataviz` skill.
+  - Run its palette validator over the design's 8 category colours,
+    `--income`/`--spending`, and a `fees` candidate (start with `#FB923C`), in
+    both themes. The rules: lightness band, chroma floor, ≥3:1 against `--card`,
+    adjacent colour-blind separation.
+  - **Do not change any design colour.** Report the failing pairs and suggested
+    alternatives to the controller, who brings them to Luke.
+  - Continue with the design values (and the candidate `fees` colour) until Luke
+    answers.
+- [ ] **Step 1b: Theme, font and config.**
+  - Rewrite `css/styles.css` onto the Palette A tokens.
+  - Download `InterVariable.woff2` and `OFL.txt` from the latest
+    `github.com/rsms/inter` release into `fonts/`, with an `@font-face`. No
+    `@import` from Google.
+  - Move `js/config.js` and `test/run.cjs` to the new category keys.
+  - Run `npm test` → all legacy checks pass with the updated expectations.
 - [ ] **Step 2: Implement the shell.**
   - Move charts. Write the router, api client, drawer and Settings.
   - Update the CSP:
@@ -840,8 +878,13 @@ Dashboard = {
 - [ ] **Step 1: Add a test for the drawer data.** `test/drawer-data.test.js`
   (vm-loaded `js/finance/dashboard.js` helper `rowsFor(fig, rowsById)`) asserts
   the order is by date descending and the Σ net equals `fig.total`.
-- [ ] **Step 2:** Implement the pages, reusing the existing CSS classes. Put new
-  rules in `css/finance.css` using existing tokens only.
+- [ ] **Step 2:** Implement the pages with the Palette A building blocks:
+  - income and spending big numbers use `.hero-number.income` / `.spending`
+  - merchant ranks use `.bar-track`/`.bar-fill` with `--c` = the category colour
+  - section cards use `.card`, and headings use `.label`
+
+  New rules go in `css/finance.css`, using tokens only (no raw hex outside
+  config and the theme).
 - [ ] **Step 3: Check it in the browser.** On the Preview with the First Platypus
   item:
   - each section renders with numbers
@@ -849,7 +892,7 @@ Dashboard = {
   - the Weekly/Monthly toggle works
   - CSV upload of `sample/chase-checking.csv` into a new CSV-only account shows
     the report
-  - Screenshots of all four sections.
+  - Screenshots of all four sections in dark and light mode.
 - [ ] **Step 4:** Commit.
 
 ### Task 14: Sandbox fixtures and the money evidence

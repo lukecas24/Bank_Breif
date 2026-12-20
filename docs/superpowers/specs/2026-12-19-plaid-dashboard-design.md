@@ -48,8 +48,9 @@ page and the seams in section 13.
 - Any page, script or data reachable without the app session.
 - A transfer between own accounts changing income or spending.
 - Silently dropping a CSV row.
-- Losing the current visual style (matte black, tabular figures, the validated
-  category palette).
+- Drifting from Luke's Claude Design theme, "Palette A" (§8.1): its colours,
+  type and building blocks are the look. Changing one of its colours without
+  asking also counts.
 - Paid services added without asking. Plaid Production use must stay on the free
   Trial plan (10 Items, removal does not free a slot) unless Luke says otherwise.
 
@@ -376,8 +377,8 @@ Rules, applied in this order:
      income; marking it Income in To sort (optionally naming a source) settles it
      and future similar deposits.
 10. **Negative, not covered above** → `spending`. Category, first match wins:
-    `user_category` → Plaid PFC mapped onto the canonical categories through a new
-    `config.pfcCategoryMap` → existing keyword `merchantMap` → "other". Net
+    `user_category` → Plaid PFC mapped onto the canonical categories (above) through
+    `lib/finance/rules.js` → existing keyword `merchantMap` → "other". Net
     spending of a charge = |amount| − sum of linked reimbursements, **floored at
     0**. The UI refuses a link that would push the net below 0 and shows the
     remaining amount.
@@ -393,15 +394,28 @@ Rules, applied in this order:
       similar" offers to update the source's band instead.
 12. **Pending transactions** are counted and marked "pending" in lists.
 
-**Categories:** keep the 7 canonical categories and their validated colours, and
-add an 8th, **"fees"** (Venmo instant-transfer fees; Plaid `BANK_FEES` also maps
-here). Its colour must be validated by the same rules as the README's palette
-notes: in the dark lightness band, above the chroma floor, ≥3:1 against the card
-surface, and adjacent-pair separation above the colour-blindness threshold.
-Plaid PFC primaries map onto them in config (for example FOOD_AND_DRINK →
-"food & drink" or "groceries" by detailed category, TRANSPORTATION and TRAVEL →
-"transport", RENT_AND_UTILITIES → "other"). Adding a category stays the README's
-documented config edit.
+**Categories (from Luke's design, 2026-12-20):**
+- Keys, in order: `food`, `shopping`, `groceries`, `transport`, `entertainment`,
+  `subscriptions`, `travel`, `other`, plus **`fees`**. Fees isn't in the design;
+  it's kept for the Venmo fee rule, and Plaid `BANK_FEES` also maps there.
+- The old `personal` and `food & drink` keys are retired:
+  - `food & drink` → `food`
+  - `personal` (and Plaid PERSONAL_CARE) → `other`
+- Plaid mapping as in the design's `categories.ts`, detailed category first:
+  - FOOD_AND_DRINK_GROCERIES → groceries
+  - FOOD_AND_DRINK → food
+  - GENERAL_MERCHANDISE → shopping
+  - TRANSPORTATION → transport
+  - ENTERTAINMENT → entertainment
+  - TRAVEL → travel
+  - subscription-type detailed codes → subscriptions (exact codes confirmed
+    against Plaid's PFC list)
+  - BANK_FEES → fees
+  - everything else → other
+- The browser CSV classifier in `js/config.js` moves to the same keys. Card
+  categories "Travel" and "Airlines" → travel; "Entertainment" → entertainment.
+- Old Supabase rows are remapped on import.
+- Adding a category stays the README's documented config edit.
 
 **Totals helpers** return `{ total, txIds }`, never a bare number, so every figure
 on the page can open its rows.
@@ -482,9 +496,55 @@ clicked.
    - A negative surplus shows as 0% with the negative amount stated.
    - Clicking it opens the months behind it.
 
-**Visual style:** the existing tokens, card components and chart palette in
-`css/styles.css` are reused unchanged. New components (drawer, To sort cards,
-Settings rows, subscription strip) are built from the same tokens.
+### 8.1 Visual style: Luke's Claude Design theme, "Palette A"
+
+Luke designed the look in Claude Design (`theme.css` + `categories.ts`,
+2026-12-20). It **replaces** the old matte-black styling. The 4-section layout
+above is unchanged; the theme supplies tokens and building blocks, not page
+layouts.
+
+- **Tokens, used as written:**
+  - surfaces: `--bg #1A1A1A`, `--card #242424`, `--border #303030`, `--pill`,
+    `--track`, `--grid`, `--hover`
+  - text: `--text #F5F5F5`, `--muted #9C9C9C`
+  - buttons: white `--btn-bg` with dark text
+  - money: `--brand #4C8DFF`, `--income #2DD4BF`, `--spending #A78BFA`, plus glows
+  - categories: the `--cat-*` colours
+  - shape and type: `--radius-card 16px`, `--radius-control 10px`, `--font Inter`
+  - the light-mode overrides
+- **Building blocks:** `.card`, `.label` (11px uppercase), `.hero-number` (46px/800,
+  `.income`/`.spending` with glow), `.nav-tab[aria-current="page"]`,
+  `.btn-primary`, and `.bar-track`/`.bar-fill` (category gradient via `--c`).
+  - The income and spending big numbers use `.hero-number`.
+  - Merchant ranks and drill-down bars use `.bar-track`/`.bar-fill`.
+  - Section and top-level tabs use `.nav-tab`.
+- **Charts:** the existing hand-drawn SVG charts are kept (no charting library)
+  and restyled to the design's recipe:
+  - lines get stroke width 3 with a vertical gradient area fill (0.32 → 0 opacity)
+    in the series colour
+  - the donut gets inner radius 72%, ~1.5° gaps between slices and no stroke
+  - gridlines use `--grid`
+  - chart code reads real hex values from config (mirroring the design's
+    `CATEGORY_COLORS`/`CHART_COLORS`), because SVG attributes can't use CSS vars
+    across themes reliably. Both themes' values live in config.
+- **Font:** Inter is **self-hosted** (`/fonts/`, variable woff2 from the official
+  rsms/inter release, with its OFL licence). The Google Fonts `@import` is
+  dropped so the CSP stays `font-src 'self'`.
+- **Light mode** *(my call, Luke OK'd 2026-12-20)*: dark is the default. A
+  Dark/Light switch in Settings sets `data-theme="light"` on `<html>`,
+  remembered in localStorage. That's a UI preference only, never data.
+- **Colour check, flag only:**
+  - Run the design's colours (category + income/spending, both themes) through the
+    README's palette rules: lightness band, chroma floor, ≥3:1 against `--card`,
+    adjacent-pair colour-blind separation.
+  - **No colour is changed without Luke's approval.** Failing pairs are reported
+    to him with suggested fixes. Expected flags: `food #5EEAD4` vs
+    `income #2DD4BF`, and `subscriptions #C4B5FD` vs `spending #A78BFA` and
+    `shopping #818CF8`.
+  - `fees` needs a new colour. A candidate that passes the same check is proposed
+    to Luke.
+- **New components** (drawer, To sort cards, Settings rows, subscription strip,
+  login page) are built from these tokens only.
 
 ## 9. Settings and CSV fallback
 
@@ -494,6 +554,7 @@ Settings rows, subscription strip) are built from the same tokens.
 - **Link a new account**, **Re-login** (update mode), and **Unlink** (with
   confirmation and the Trial-slot note).
 - Savings goal editor. Income sources list (rename, delete, adjust band).
+- **Appearance:** Dark / Light (§8.1).
 - **Sign out.**
 
 ### 9.2 CSV upload

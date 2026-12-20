@@ -1,0 +1,120 @@
+/* Bank Brief — Palette A (Cool: teal / violet)
+   Drop into your global CSS (e.g. app/globals.css) and use the variables everywhere.
+   Dark is the default; add class="light" (or data-theme="light") on <html> for light mode. */
+
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap");
+
+:root {
+  /* Surfaces */
+  --bg: #1A1A1A;
+  --card: #242424;
+  --border: #303030;
+  --pill: #141414;        /* active nav tab */
+  --track: #2E2E2E;       /* empty bar / donut track */
+  --grid: #2C2C2C;        /* chart gridlines */
+  --hover: #2D2D2D;       /* selected legend row */
+
+  /* Text */
+  --text: #F5F5F5;
+  --muted: #9C9C9C;
+
+  /* Buttons */
+  --btn-bg: #FFFFFF;
+  --btn-text: #111111;
+
+  /* Brand + money */
+  --brand: #4C8DFF;
+  --income: #2DD4BF;
+  --spending: #A78BFA;
+  --income-glow: 0 0 28px rgb(45 212 191 / 0.35);
+  --spending-glow: 0 0 28px rgb(167 139 250 / 0.35);
+
+  /* Categories — use the same var everywhere a category appears */
+  --cat-food: #5EEAD4;
+  --cat-shopping: #818CF8;
+  --cat-groceries: #A3E635;
+  --cat-transport: #38BDF8;
+  --cat-entertainment: #F472B6;
+  --cat-subscriptions: #C4B5FD;
+  --cat-travel: #FCD34D;
+  --cat-other: #94A3B8;
+
+  /* Shape + type */
+  --radius-card: 16px;
+  --radius-control: 10px;
+  --font: Inter, system-ui, sans-serif;
+}
+
+.light, [data-theme="light"] {
+  --bg: #F4F4F2;
+  --card: #FFFFFF;
+  --border: #E3E3DF;
+  --pill: #ECECE8;
+  --track: #EEEEEA;
+  --grid: #ECECE8;
+  --hover: #F1F1EE;
+  --text: #161616;
+  --muted: #5E5E5E;
+  --btn-bg: #161616;
+  --btn-text: #FFFFFF;
+  --brand: #2F6FE4;
+  --income: #0E8174;
+  --spending: #6A4BD6;
+  --income-glow: none;
+  --spending-glow: none;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+/* Building blocks */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  padding: 22px 24px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hero-number {
+  font-size: 46px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.hero-number.income   { color: var(--income);   text-shadow: var(--income-glow); }
+.hero-number.spending { color: var(--spending); text-shadow: var(--spending-glow); }
+
+.nav-tab {
+  font: inherit; font-size: 14px; font-weight: 500;
+  color: var(--muted); background: transparent;
+  border: 1px solid transparent; border-radius: var(--radius-control);
+  padding: 9px 16px; cursor: pointer;
+}
+.nav-tab[aria-current="page"] {
+  color: var(--text); font-weight: 600;
+  background: var(--pill); border-color: var(--border);
+}
+
+.btn-primary {
+  font: inherit; font-size: 14px; font-weight: 600;
+  color: var(--btn-text); background: var(--btn-bg);
+  border: none; border-radius: var(--radius-control);
+  padding: 12px 18px; cursor: pointer;
+}
+
+/* Merchant / drill-down bars: track + gradient fill in the category color */
+.bar-track { height: 10px; border-radius: 5px; background: var(--track); overflow: hidden; }
+.bar-fill  { height: 100%; border-radius: 5px;
+             background: linear-gradient(90deg, color-mix(in srgb, var(--c) 50%, transparent), var(--c)); }
