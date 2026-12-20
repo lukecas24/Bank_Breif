@@ -53,8 +53,8 @@
     var negative = false;
 
     if (/^\(.*\)$/.test(s)) { negative = true; s = s.slice(1, -1); }
-    if (/(^|\s)dr$/i.test(s)) { negative = true; }
-    if (/(^|\s)cr$/i.test(s)) { negative = false; }
+    if (/(^|[\d\s)])dr$/i.test(s)) { negative = true; }
+    if (/(^|[\d\s)])cr$/i.test(s)) { negative = false; }
     s = s.replace(/\s*(cr|dr)\s*$/i, '');
 
     s = s.replace(/[^\d,.\-+]/g, '');           // drop currency symbols, spaces
@@ -86,9 +86,12 @@
 
   function pad(n) { return (n < 10 ? '0' : '') + n; }
 
+  function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
   function toISO(y, m, d) {
     if (y < 100) y += (y < 70 ? 2000 : 1900);
     if (m < 1 || m > 12 || d < 1 || d > 31) return null;
+    if (d > [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1]) return null;
     return y + '-' + pad(m) + '-' + pad(d);
   }
 
@@ -261,6 +264,10 @@
     // A debit/credit pair is only real when it is two distinct columns that are
     // not the single amount column.
     if (map.debit && map.credit && map.debit.index === map.credit.index) { map.debit = null; map.credit = null; }
+    // "Debit Amount" / "Credit Amount" also match the amount field; when the
+    // pair is real, the pair wins and the stray amount match is dropped.
+    if (map.amount && map.debit && map.credit &&
+        (map.amount.index === map.debit.index || map.amount.index === map.credit.index)) map.amount = null;
     if (map.amount && map.debit && map.debit.index === map.amount.index) map.debit = null;
     if (map.amount && map.credit && map.credit.index === map.amount.index) map.credit = null;
     if (!(map.debit && map.credit)) { map.debit = null; map.credit = null; }
@@ -365,8 +372,9 @@
     return ('00000000' + h.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
   }
 
-  function dedupeKey(t) {
-    return t.date + '|' + normalizeDescription(t.description) + '|' + t.amount.toFixed(2);
+  function dedupeKey(t, explicitAccount) {
+    return t.date + '|' + normalizeDescription(t.description) + '|' + t.amount.toFixed(2) +
+      (explicitAccount ? '|' + explicitAccount : '');
   }
 
   /* --------------------------------------------------------------- merchant */
@@ -511,6 +519,12 @@
         }
       }
 
+      // An explicit CR / DR marker on the amount overrides any inferred sign.
+      if (signMode !== 'debit-credit-columns') {
+        var marker = String(r[map.amount.index] || '').trim().match(/(?:^|[\d\s)])(cr|dr)$/i);
+        if (marker) amount = marker[1].toLowerCase() === 'cr' ? Math.abs(amount) : -Math.abs(amount);
+      }
+
       if (amount == null || !isFinite(amount)) { skipped++; return; }
 
       var description = String(r[map.description.index] || '').trim();
@@ -528,7 +542,7 @@
         sourceRow: headerIdx + 2 + rowNo
       };
 
-      var key = dedupeKey(tx);
+      var key = dedupeKey(tx, map.account ? String(r[map.account.index] || '').trim().toLowerCase() : '');
       var occurrence = seenInFile[key] = (seenInFile[key] == null ? 0 : seenInFile[key] + 1);
       tx.dedupeKey = key + '#' + occurrence;
       tx.id = hashId(tx.dedupeKey);
