@@ -56,22 +56,26 @@ function promptHidden(label) {
 }
 
 
-function vercel(args, input) {
-  return spawnSync('npx', ['vercel', ...args], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
+export function runVercel(args, input) {
+  // --yes on npx so a first-run install prompt cannot consume stdin.
+  return spawnSync('npx', ['--yes', 'vercel', ...args], { input, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-function pushToVercel(name, value) {
+// `--force` overwrites an existing variable in place, so a failed add never
+// leaves the variable deleted. No --git-branch => applies to all preview
+// branches; --yes accepts defaults so there is no prompt. The value goes via
+// stdin as exact bytes (no trailing newline), never as an argument.
+export function pushToVercel(name, value, run = runVercel, log = console.error) {
   for (const target of ['production', 'preview']) {
-    // Remove first if it exists (ignore failure when it does not).
-    vercel(['env', 'rm', name, target, '--yes']);
-    const r = vercel(['env', 'add', name, target], value + '\n');
+    const r = run(['env', 'add', name, '--environment', target, '--force', '--yes'], value);
     if (r.status !== 0) {
-      // Never echo output: it could contain the value. Show only the exit status.
-      console.error(`vercel env add ${name} ${target} failed (exit ${r.status}). Run "npx vercel login" and "npx vercel link" first.`);
-      process.exit(1);
+      // Never echo vercel output: it could contain the value.
+      log(`vercel env add ${name} (${target}) failed (exit ${r.status}); the existing ${target} value, if any, is unchanged. Run "npx vercel login" and "npx vercel link" first.`);
+      return false;
     }
     console.log(`${name} set in Vercel ${target}`);
   }
+  return true;
 }
 
 async function main() {
@@ -92,7 +96,7 @@ async function main() {
   chmodSync(path, 0o600);
   console.log(`${name} saved to .env`);
 
-  if (!flags.has('--local-only')) pushToVercel(name, value);
+  if (!flags.has('--local-only') && !pushToVercel(name, value)) process.exit(1);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) await main();

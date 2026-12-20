@@ -20,3 +20,27 @@ test('does not match prefix names; keeps comments', () => {
 test('value with $ and = is literal', () => {
   assert.equal(upsertEnvLine('A=1\n', 'A', 'scrypt$1$a=='), 'A=scrypt$1$a==\n');
 });
+
+import { pushToVercel } from '../scripts/set-env.js';
+
+test('pushToVercel: value via stdin exactly, never in args, both targets, --force --yes', () => {
+  const calls = [];
+  const ok = pushToVercel('X', 'sec$ret', (args, input) => { calls.push({ args, input }); return { status: 0 }; });
+  assert.equal(ok, true);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map((c) => c.args[c.args.indexOf('--environment') + 1]), ['production', 'preview']);
+  for (const c of calls) {
+    assert.equal(c.input, 'sec$ret');
+    assert.ok(!c.args.join(' ').includes('sec$ret'));
+    assert.ok(c.args.includes('--force') && c.args.includes('--yes'));
+    assert.ok(!c.args.includes('rm') && !c.args.includes('--git-branch'));
+  }
+});
+test('pushToVercel: failure stops, never removes, never logs value', () => {
+  const calls = [], logs = [];
+  const ok = pushToVercel('X', 'sec$ret', (args) => { calls.push(args); return { status: 1 }; }, (m) => logs.push(m));
+  assert.equal(ok, false);
+  assert.equal(calls.length, 1);
+  assert.ok(!calls.some((a) => a.includes('rm')));
+  assert.ok(logs.length === 1 && !logs[0].includes('sec$ret') && logs[0].includes('X'));
+});

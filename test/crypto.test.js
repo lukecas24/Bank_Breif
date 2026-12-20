@@ -39,3 +39,13 @@ test('bad key length throws', () => {
   process.env.TOKEN_ENC_KEY = Buffer.alloc(16).toString('base64');
   try { assert.throws(() => encrypt('x')); } finally { process.env.TOKEN_ENC_KEY = old; }
 });
+test('truncated auth tag throws', () => {
+  const parts = encrypt('secret').split(':');
+  parts[2] = Buffer.from(parts[2], 'base64').subarray(0, 4).toString('base64');
+  assert.throws(() => decrypt(parts.join(':')), /malformed/);
+});
+test('wrong iv length throws', () => {
+  const parts = encrypt('secret').split(':');
+  parts[1] = Buffer.alloc(8).toString('base64');
+  assert.throws(() => decrypt(parts.join(':')), /malformed/);
+});
