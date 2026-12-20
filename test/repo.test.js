@@ -23,6 +23,7 @@ function fakeClient(respond = () => ({ data: [], error: null })) {
         gte(c, v) { call.filters.push(['gte', c, v]); return b; },
         order() { return b; },
         limit() { return b; },
+        range(a, z) { call.range = [a, z]; return b; },
         maybeSingle() { call.single = true; return b; },
         single() { call.single = true; return b; },
         then(res, rej) { return Promise.resolve(respond(call)).then(res, rej); },
@@ -145,4 +146,32 @@ test('errors throw without leaking row data', async () => {
 test('recentFailures returns the count', async () => {
   const c = fakeClient(() => ({ data: null, count: 3, error: null }));
   assert.equal(await makeRepo(c).recentFailures('2026-01-01T00:00:00Z'), 3);
+});
+
+test('selects page past the 1000-row PostgREST cap', async () => {
+  const total = 2500;
+  const all = Array.from({ length: total }, (_, i) => ({ ...txRow, id: 't' + i }));
+  const c = fakeClient((call) => {
+    if (call.op !== 'select' || !call.range) return { data: [], error: null };
+    return { data: all.slice(call.range[0], call.range[1] + 1), error: null };
+  });
+  const repo = makeRepo(c);
+  const txs = await repo.getTransactions();
+  assert.equal(txs.length, total);
+  assert.equal(txs[2499].id, 't2499');
+  assert.equal(c.calls.filter((x) => x.table === 'fin_transactions').length, 3);
+});
+
+test('deleteItemCascade sees all transaction ids beyond 1000 and chunks in() lists', async () => {
+  const ids = Array.from({ length: 1500 }, (_, i) => ({ id: 't' + i }));
+  const c = fakeClient((call) => {
+    if (call.table === 'fin_accounts' && call.op === 'select') return { data: [{ id: 'a1' }], error: null };
+    if (call.table === 'fin_transactions' && call.op === 'select') return { data: ids.slice(call.range[0], call.range[1] + 1), error: null };
+    return { data: [], error: null };
+  });
+  await makeRepo(c).deleteItemCascade('i1');
+  const dec = c.calls.filter((x) => x.table === 'fin_decisions' && x.op === 'delete');
+  const deleted = dec.flatMap((x) => x.filters[0][2]);
+  assert.equal(deleted.length, 1500);
+  assert.ok(dec.every((x) => x.filters[0][2].length <= 100));
 });
