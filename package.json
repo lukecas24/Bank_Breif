@@ -1,0 +1,17 @@
+{
+  "name": "bank-brief",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node test/run.cjs && TZ=America/Los_Angeles node --test \"test/**/*.test.js\"",
+    "dev": "vercel dev"
+  },
+  "dependencies": {
+    "plaid": "^53",
+    "@supabase/supabase-js": "^2"
+  }
+}

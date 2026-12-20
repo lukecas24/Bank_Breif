@@ -152,7 +152,7 @@ update that origin in both `js/supabase.config.js` and the CSP.
 ## Tests
 
 ```sh
-node test/run.js
+npm test
 ```
 
 69 checks over the real parsing pipeline: both Chase shapes, column mapping,
