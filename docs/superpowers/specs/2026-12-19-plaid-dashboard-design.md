@@ -498,7 +498,7 @@ clicked.
 
 ### 8.1 Visual style: Luke's Claude Design theme, "Palette A"
 
-Luke designed the look in Claude Design (`theme.css` + `categories.ts`,
+Luke designed the look in Claude Design (`docs/design/theme.css` + `categories.ts`,
 2026-12-20). It **replaces** the old matte-black styling. The 4-section layout
 above is unchanged; the theme supplies tokens and building blocks, not page
 layouts.

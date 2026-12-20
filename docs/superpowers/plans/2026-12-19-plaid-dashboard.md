@@ -79,7 +79,7 @@ before any task. Section numbers below (§) refer to it.
     rows): `food & drink` → `food`, `personal` → `other`.
 - **Look:** Luke's "Palette A" theme (spec §8.1).
   - Tokens and colours are copied exactly from his `theme.css`/`categories.ts`
-    (Downloads, also uploaded in chat).
+    (copied to `docs/design/`).
   - **No design colour changes without Luke's approval.**
   - Inter is self-hosted; there is no Google Fonts request.
   - Dark is the default, with a light-mode switch in Settings.
