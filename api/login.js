@@ -8,7 +8,10 @@ export function makeHandler(deps) {
     if (!requireMutation(req, res)) return;
     const { repo, verifyPassword, signSession, sessionCookie, now, sleep } = deps;
     const t = now();
-    if ((await repo.recentFailures(new Date(t - WINDOW_MS).toISOString())) >= MAX_FAILURES) {
+    // Record the attempt as a failure first so concurrent requests count each
+    // other; lock when the count (including this attempt) exceeds the limit.
+    const id = await repo.recordLogin(false);
+    if ((await repo.recentFailures(new Date(t - WINDOW_MS).toISOString())) > MAX_FAILURES) {
       return json(res, 429, { error: 'locked' });
     }
     const body = await readJson(req);
@@ -16,10 +19,9 @@ export function makeHandler(deps) {
     const pw = typeof body.password === 'string' ? body.password.trim() : '';
     if (!pw || !verifyPassword(pw, deps.storedHash())) {
       await sleep(1000);
-      await repo.recordLogin(false);
       return json(res, 401, { error: 'wrong password' });
     }
-    await repo.recordLogin(true);
+    await repo.markLoginOk(id);
     res.statusCode = 204;
     res.setHeader('set-cookie', sessionCookie(signSession(t)));
     res.end();

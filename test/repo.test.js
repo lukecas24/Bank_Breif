@@ -143,6 +143,19 @@ test('errors throw without leaking row data', async () => {
   await assert.rejects(() => makeRepo(c).getAccounts(), /boom/);
 });
 
+test('recordLogin returns the new row id; markLoginOk flips it', async () => {
+  const c = fakeClient((call) => (call.op === 'insert' ? { data: { id: 42 }, error: null } : { data: null, error: null }));
+  const r = makeRepo(c);
+  assert.equal(await r.recordLogin(false), 42);
+  assert.deepEqual(c.calls[0].payload, { ok: false });
+  await r.markLoginOk(42);
+  const up = c.calls[1];
+  assert.equal(up.table, 'app_login_attempts');
+  assert.equal(up.op, 'update');
+  assert.deepEqual(up.payload, { ok: true });
+  assert.deepEqual(up.filters, [['eq', 'id', 42]]);
+});
+
 test('recentFailures returns the count', async () => {
   const c = fakeClient(() => ({ data: null, count: 3, error: null }));
   assert.equal(await makeRepo(c).recentFailures('2026-01-01T00:00:00Z'), 3);

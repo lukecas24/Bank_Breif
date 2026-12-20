@@ -50,3 +50,9 @@ test('private paths are always 404', () => {
 test('malformed encoding is 404', () => {
   assert.deepEqual(d('/%E0%A4%A'), { action: 'deny404' });
 });
+test('encoded-slash / backslash traversal is 404', () => {
+  for (const p of ['/api/data%2f..%2f..%2flogin', '/api/data%2F..%2F..%2Fapi%2Flogin', '/x%5c..%5clogin', '/x\\..\\login', '/api/data/../login', '/login/.']) {
+    assert.deepEqual(d(p), { action: 'deny404' }, p);
+    assert.deepEqual(d(p, { cookie: 'good' }), { action: 'deny404' }, p);
+  }
+});
