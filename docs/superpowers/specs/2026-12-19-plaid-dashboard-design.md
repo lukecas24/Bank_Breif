@@ -12,6 +12,10 @@ his checking account, credit card and Venmo through Plaid, with the interface
 rebuilt as one scrolling dashboard of four sections (Income, Spending, Where it
 goes, Where I stand). It is for one user only.
 
+**Bigger picture (added 2026-12-19):** Bank Brief is becoming Luke's personal
+finance **and health** app. A Health section (WHOOP data and habits) comes later
+and is **not built now**, but this build must leave room for it (section 13).
+
 The point is a **correct** picture of where his money goes. Correctness beats
 looks. The biggest risk is double counting money that only moved between his own
 accounts, and counting Venmo reimbursements from friends as income.
@@ -34,7 +38,9 @@ accounts, and counting Venmo reimbursements from friends as income.
 - CSV upload keeps working as a fallback.
 
 **Non-goals (do not build):** budgets, alerts, notifications, multi-user support,
-investment accounts, moving money. Also no Plaid webhooks (see 5.5).
+investment accounts, moving money. Also no Plaid webhooks (see 5.5). No WHOOP
+page, integration, dependencies, env vars or tables. Only the placeholder Health
+page and the seams in section 13.
 
 **Anti-goals (failure even if it "works")**
 - Any Plaid access token, Plaid secret or Supabase secret key reaching the
@@ -111,9 +117,12 @@ api/
   csv.js                   POST: normalised CSV rows → dedupe → store / flag
   cron/sync.js             daily sync, authorised by CRON_SECRET
 lib/                       server-only modules (never served)
-  session.js  crypto.js  plaid.js  db.js  sync.js  log.js
+  session.js  crypto.js  db.js  log.js
+  sources/index.js         data-source registry (section 13)
+  sources/plaid/           plaid client + sync for this source
   money.js                 pure money rules, shared by api/data and tests
 js/ ...                    existing frontend; store.js becomes the API client
+js/ui/                     shared charts + components (section 13)
 supabase/migrations/*.sql  schema (replaces root schema.sql)
 test/                      existing 69 checks + money-rule + auth + crypto tests
 ```
@@ -133,8 +142,14 @@ origin leaves the CSP.
   (`node scripts/hash-password.js`, prompts without echo) produces it. The
   plaintext is never stored.
 - **Session:** a cookie `bb_session` = base64url(JSON `{iat, exp}`) + `.` +
-  HMAC-SHA256 with `SESSION_SECRET`. Flags: `HttpOnly; Secure; SameSite=Strict;
-  Path=/`. Lifetime 14 days *(builder's call)*. Verified with a constant-time
+  HMAC-SHA256 with `SESSION_SECRET`. Flags: `HttpOnly; Secure; SameSite=Lax;
+  Path=/`.
+  - **Why Lax, not Strict:** an OAuth bank in Production (Chase) and later WHOOP
+    send the browser back to the app by a cross-site top-level redirect. A Strict
+    cookie isn't sent on that redirect, so the return page would bounce to
+    `/login` and break the flow.
+  - Lax still withholds the cookie from cross-site POST, fetch and iframe
+    requests. The Origin check below protects every mutating route. Lifetime 14 days *(builder's call)*. Verified with a constant-time
   compare. Rotating `SESSION_SECRET` logs out every session.
 - **Middleware** runs on every request:
   - `/login`, `/api/login` and the login page's own CSS are allowed without a session.
@@ -147,7 +162,7 @@ origin leaves the CSP.
     middleware matcher ever misses a path).
 - **Login throttling:** failed attempts are recorded in `login_attempts`. More
   than 10 failures in 15 minutes locks login for 15 minutes. Every failure waits ~1 s.
-- **CSRF:** SameSite=Strict, plus every mutating route requires
+- **CSRF:** SameSite=Lax, plus every mutating route requires
   `Content-Type: application/json` and an `Origin` header matching the host.
 
 ### 5.3 Secrets and token handling
@@ -175,6 +190,10 @@ Env vars (Vercel, Production and Preview; also local `.env`):
   the Plaid dashboard before Production use.
 
 ### 5.4 Data model (Postgres)
+
+**Naming (section 13):** the finance tables below are created as `fin_<name>`
+(for example `fin_plaid_items`, `fin_transactions`). `app_state` and
+`login_attempts` are app-wide: `app_state` and `app_login_attempts`.
 
 Internal sign convention, as the existing app: **amount > 0 is money in, < 0 is
 money out**. Plaid's sign is flipped on ingest.
@@ -226,7 +245,12 @@ and a few thousand rows make this cheap.
 
 - **Link:** `POST /api/link-token` creates a token with `products: ['transactions']`,
   `optional_products: ['recurring_transactions']` *(exact product name to confirm
-  against current Plaid docs)*, `transactions: { days_requested: 730 }`,
+  against current Plaid docs)*, `transactions: { days_requested: 730 }`.
+  730 days is **the maximum Plaid allows**, confirmed in Plaid's
+  `/link/token/create` and `/transactions/sync` docs on 2026-12-19 (minimum 1,
+  default 90). It's fixed at link time and can only be extended by removing the
+  Item and relinking. It also clears Plaid's ≥180-day recommendation for
+  Recurring Transactions. Also:
   `country_codes: ['US']`, `language: 'en'`, `user.client_user_id: 'owner'`,
   and `redirect_uri` when set. The frontend opens Link
   (`cdn.plaid.com/link/v2/stable/link-initialize.js`). On success,
@@ -306,8 +330,15 @@ Rules, applied in this order:
    dates within **3 days**, and amounts equal to the cent. When a Venmo account
    is on one side, amounts may differ by up to **2%** (Venmo's instant-transfer
    fee) *(my call)*. Matching is greedy by smallest date gap, then smallest amount
-   gap, and each transaction pairs at most once. Both sides → `transfer`. The
-   instant-transfer fee difference is ignored.
+   gap, and each transaction pairs at most once. Both sides → `transfer`.
+   **Fee** *(Luke's rule)*: when a Venmo pair's amounts differ, the difference
+   (outflow side minus inflow side, in absolute terms) is recorded as **spending
+   in the "Fees" category**.
+   - It's a derived line with id `fee:<outflowTxId>`, dated on the inflow side's
+     date, merchant "Venmo instant transfer fee".
+   - It appears in the drawer, the Ledger and the Fees category like any other
+     spending, so totals stay traceable.
+   - Exact-amount pairs produce no fee line.
 5. **Unpaired Venmo-related movements on checking.**
    - Credit described as a Venmo cashout → `transfer`. Money leaving Venmo for the
      bank is never income; the original incoming Venmos are what get sorted.
@@ -321,8 +352,7 @@ Rules, applied in this order:
      "other", reason "Venmo payment, no matching Venmo record". If a later sync
      brings the Venmo side, the funding match makes the Venmo-side record
      (which has the person and memo) the spending.
-   - Venmo instant-transfer fees are ignored (too small to matter, and they don't
-     appear as separate transactions).
+   - Venmo instant-transfer fees: see rule 4. The difference is spending in "Fees".
 6. **Venmo account, money in from a person** (positive, not paired, not from bank)
    → depends on `sort_state`:
    - null → `to_sort` (counts as nothing)
@@ -363,7 +393,11 @@ Rules, applied in this order:
       similar" offers to update the source's band instead.
 12. **Pending transactions** are counted and marked "pending" in lists.
 
-**Categories:** keep the 7 canonical categories and their validated colours.
+**Categories:** keep the 7 canonical categories and their validated colours, and
+add an 8th, **"fees"** (Venmo instant-transfer fees; Plaid `BANK_FEES` also maps
+here). Its colour must be validated by the same rules as the README's palette
+notes: in the dark lightness band, above the chroma floor, ≥3:1 against the card
+surface, and adjacent-pair separation above the colour-blindness threshold.
 Plaid PFC primaries map onto them in config (for example FOOD_AND_DRINK →
 "food & drink" or "groceries" by detailed category, TRANSPORTATION and TRAVEL →
 "transport", RENT_AND_UTILITIES → "other"). Adding a category stays the README's
@@ -394,8 +428,20 @@ A page (and a count badge in the top bar) listing, newest first:
 
 ## 8. Dashboard (one scrolling page)
 
-The top bar keeps the existing brand and tabs. Tabs become **Dashboard · Ledger ·
-To sort · Settings**; the Trends page's charts move into the dashboard. A month
+The top bar keeps the existing brand. Navigation has two levels so Health can be
+added beside Finance later without reworking the layout:
+
+- **Top level (sections):** **Finance · Health**, plus a Settings gear.
+  - Health is a placeholder page behind the same login, saying it's coming later.
+- **Second level (Finance tabs):** **Dashboard · Ledger · To sort**.
+  - The Trends page's charts move into the dashboard.
+- **Routes** are hash-based: `#/finance/dashboard`, `#/finance/ledger`,
+  `#/finance/to-sort`, `#/health`, `#/settings`. Each section registers its own
+  tabs and render functions in a small router, and adding a section is one
+  registration.
+- **Settings** is app-wide, with a **Connections** area grouped by data source
+  (Plaid now, WHOOP later) and a **Finance** area (savings goal, income sources).
+  Sign out lives here. A month
 selector at the top (default current month) drives "this month" everywhere;
 "year" means the calendar year of that month, through that month. A "Last synced
 … · Refresh" control sits in the top bar.
@@ -443,7 +489,7 @@ Settings rows, subscription strip) are built from the same tokens.
 ## 9. Settings and CSV fallback
 
 ### 9.1 Settings
-- Linked items grouped by institution: status (OK / Re-login needed / Error), last
+- **Connections → Plaid:** linked items grouped by institution: status (OK / Re-login needed / Error), last
   sync, accounts with role selector and mask.
 - **Link a new account**, **Re-login** (update mode), and **Unlink** (with
   confirmation and the Trial-slot note).
@@ -528,3 +574,54 @@ File-level structure inside `api/` and `lib/`, the migration layout, test harnes
 details, drawer and To sort markup (within the existing style), exact config
 patterns, and the session lifetime and stale-sync threshold. These are marked as
 builder's calls above and can be changed.
+
+## 13. Room for Health (designed for, not built)
+
+Luke's direction: Finance comes first. Health (WHOOP plus habits) gets its own
+design later. This build only leaves the seams below. **No WHOOP dependencies, env
+vars or tables are added now.**
+
+- **Navigation:** the two-level router and section registration in section 8.
+  Health is a placeholder page, already behind the login (it's just another path
+  the middleware gates).
+- **Data sources as modules.** Each external source lives in
+  `lib/sources/<name>/`:
+  - **Plaid now:** `lib/sources/plaid/`, holding what section 5.1 calls
+    `lib/plaid.js` and `lib/sync.js`.
+  - **Interface:** each source exports `{ id, domain, sync(), disconnect() }`
+    plus its own connect routes.
+  - **Registry:** `lib/sources/index.js` lists the sources.
+  - **Cron:** `/api/cron/sync` and `POST /api/sync` loop over the registry. Each
+    source has its own sync lock and `last_sync_at` key in `app_state`, and a
+    failure in one source never blocks another.
+  - **WHOOP later:** `lib/sources/whoop/` with OAuth routes `api/whoop/connect.js`
+    (state + PKCE) and `api/whoop/callback.js`, both session-gated (the Lax
+    cookie in 5.2 is what makes the callback work).
+  - **WHOOP tokens:** it would store its access *and refresh* tokens encrypted with
+    the same `lib/crypto.js` (`v1:` format) in its own table. Its refresh-token
+    rotation is handled inside its module.
+- **Tables kept apart by domain prefix:**
+  - Finance: `fin_*`, including `fin_plaid_items`, `fin_accounts`,
+    `fin_transactions` and the rest of 5.4.
+  - App-wide: `app_*` (`app_state`, `app_login_attempts`).
+  - Health later: `health_*`, for example `health_whoop_connections`,
+    `health_recovery`, `health_sleep`, `health_habits`.
+  - **Section 5.4's table names take these prefixes when built.** Health never
+    reads finance tables, and the reverse.
+- **Security is identical** for health data: server-side only, the same
+  session gate and 401s, encrypted tokens, the same allowlisted responses and
+  `lib/log.js` rules, and no health data in localStorage.
+- **Env vars later** (named here only): `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET`,
+  `WHOOP_REDIRECT_URI`. The CSP would add WHOOP's API origin only to server-side
+  calls; the browser never talks to WHOOP.
+- **Shared UI:**
+  - **Charts:** `js/ui/charts.js` (moved from `js/charts.js`) takes its formatters
+    as options and doesn't reach into finance code. Today it calls
+    `FD.trends.monthLabel` directly; that coupling is removed.
+  - **Components:** cards, stat tiles, the transactions drawer (generalised to
+    "rows behind this number"), the month/period selector and empty states move
+    to `js/ui/`.
+  - **Styling:** tokens and component CSS stay in `css/styles.css`, with
+    finance-only rules in `css/finance.css`.
+  - The Health dashboard will use the same pieces.
+
