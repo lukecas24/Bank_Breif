@@ -31,7 +31,7 @@ test('state and lock round-trip against the real database', { skip }, async () =
     assert.equal(await repo.isLocked(key), false);
   } finally {
     if (tok) await repo.unlock(key, tok);
-    await repo.unlock('t', 'x');
+    await (await import('../lib/db.js')).db().from('app_state').delete().eq('key', 't');
   }
   const t2 = await repo.tryLock(key, 60000);
   assert.ok(t2);

@@ -215,3 +215,9 @@ test('deleteItemCascade sees all transaction ids beyond 1000 and chunks in() lis
   assert.equal(deleted.length, 1500);
   assert.ok(dec.every((x) => x.filters[0][2].length <= 100));
 });
+
+test('every makeRepo function is also a named export of the module', async () => {
+  const mod = await import('../lib/finance/repo.js');
+  const missing = Object.keys(makeRepo(fakeClient())).filter((k) => typeof mod[k] !== 'function');
+  assert.deepEqual(missing, []);
+});
