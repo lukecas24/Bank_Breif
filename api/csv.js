@@ -50,13 +50,24 @@ export function makeHandler(deps) {
 
       // Only entries queued before this request are de-duplicated (one prior entry per row, by
       // accountId+dedupeKey). Rows repeated within the upload are always stored.
+      // Entries already resolved as 'duplicate' count as present, one per entry, and are not re-queued.
       const prior = new Map();
-      for (const r of await deps.repo.getCsvReview()) {
+      const dup = new Map();
+      for (const r of await deps.repo.getCsvReview(false)) {
         const k = `${r.row?.accountId}\u0000${r.row?.dedupeKey}`;
-        prior.set(k, (prior.get(k) || 0) + 1);
+        if (r.resolved === 'duplicate') dup.set(k, (dup.get(k) || 0) + 1);
+        else if (!r.resolved) prior.set(k, (prior.get(k) || 0) + 1);
       }
+      const present = m.present.map(({ row }) => ({ date: row.date, description: row.description, amount: row.amount }));
+      let reviewCount = 0;
       for (const r of m.review) {
         const k = `${accountId}\u0000${r.row.dedupeKey}`;
+        if (dup.get(k) > 0) {
+          dup.set(k, dup.get(k) - 1);
+          present.push({ date: r.row.date, description: r.row.description, amount: r.row.amount });
+          continue;
+        }
+        reviewCount += 1;
         if (prior.get(k) > 0) { prior.set(k, prior.get(k) - 1); continue; }
         const stored = { ...r.row, accountId };
         if (created) stored.newAccountName = created.name;
@@ -65,8 +76,8 @@ export function makeHandler(deps) {
 
       return json(res, 200, {
         inserted: m.insert.length,
-        present: m.present.map(({ row }) => ({ date: row.date, description: row.description, amount: row.amount })),
-        review: m.review.length,
+        present,
+        review: reviewCount,
       });
     } catch (err) {
       log.error('csv failed', err);

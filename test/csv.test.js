@@ -110,3 +110,12 @@ test('csv: same rows into a second account do not touch the first account', asyn
   await run(repo, mkReq({ accountId: 'sav', rows: [r1({ amount: -99, dedupeKey: 'n#0' })] }));
   assert.deepEqual(repo.log.txs.map((t) => t.id), ['csv:chk:n#0', 'csv:sav:n#0']);
 });
+test('csv: a row already resolved as duplicate counts as present and is not re-queued', async () => {
+  const repo = mkRepo({ getCsvReview: async () => [{ id: 1, resolved: 'duplicate', row: { accountId: 'chk', dedupeKey: 'm#0' }, candidateTxId: 'p1' }] });
+  const res = await run(repo, mkReq({ accountId: 'chk', rows: [r1({ date: '2026-12-08', dedupeKey: 'm#0' })] }));
+  const b = JSON.parse(res.body);
+  assert.equal(b.review, 0);
+  assert.equal(b.present.length, 1);
+  assert.equal(b.inserted + b.present.length + b.review, 1);
+  assert.equal(repo.log.review.length, 0);
+});
