@@ -169,16 +169,21 @@
        when it is filtered out of a month.
        --------------------------------------------------------------------- */
     categories: {
-      order: ['groceries', 'food & drink', 'transport', 'subscriptions', 'personal', 'shopping', 'other'],
+      /* Mirrors lib/finance/rules.js CATEGORY_ORDER (Luke's design, spec §6 + §8.1). */
+      order: ['food', 'shopping', 'groceries', 'transport', 'entertainment', 'subscriptions', 'travel', 'other', 'fees'],
       labels: {
-        'groceries': 'Groceries',
-        'food & drink': 'Food & Drink',
-        'transport': 'Transport',
-        'subscriptions': 'Subscriptions',
-        'personal': 'Personal',
+        'food': 'Food & Dining',
         'shopping': 'Shopping',
-        'other': 'Other'
+        'groceries': 'Groceries',
+        'transport': 'Transport',
+        'entertainment': 'Entertainment',
+        'subscriptions': 'Subscriptions',
+        'travel': 'Travel',
+        'other': 'Other',
+        'fees': 'Fees'
       },
+      /* Retired keys, remapped wherever they appear (old rows, old classifier output). */
+      legacy: { 'food & drink': 'food', 'personal': 'other' },
       fallback: 'other'
     },
 
@@ -186,35 +191,37 @@
        Keys are normalised (lowercase) card category names. */
     cardCategoryMap: {
       'groceries': 'groceries',
-      'food & drink': 'food & drink',
-      'food and drink': 'food & drink',
-      'restaurants': 'food & drink',
-      'dining': 'food & drink',
-      'bars & nightlife': 'food & drink',
+      'food & drink': 'food',
+      'food and drink': 'food',
+      'restaurants': 'food',
+      'dining': 'food',
+      'bars & nightlife': 'food',
       'gas': 'transport',
       'gasoline': 'transport',
       'automotive': 'transport',
-      'travel': 'transport',
       'transportation': 'transport',
       'parking': 'transport',
+      'travel': 'travel',
+      'airlines': 'travel',
+      'hotels': 'travel',
       'bills & utilities': 'subscriptions',
       'utilities': 'subscriptions',
-      'entertainment': 'subscriptions',
-      'personal': 'personal',
-      'health & wellness': 'personal',
-      'education': 'personal',
-      'professional services': 'personal',
+      'entertainment': 'entertainment',
+      'personal': 'other',
+      'health & wellness': 'other',
+      'education': 'other',
+      'professional services': 'other',
       'shopping': 'shopping',
       'home': 'shopping',
       'home improvement': 'shopping',
       'gifts & donations': 'shopping',
-      'fees & adjustments': 'other',
+      'fees & adjustments': 'fees',
       'miscellaneous': 'other'
     },
 
     /* Keyword merchant map — used when the export has no category column.
-       First match wins, scanned in `categories.order`… no: scanned in the
-       order keys appear here, so put the specific ones first. */
+       First match wins, scanned in the order keys appear here, so put the
+       specific ones first. */
     merchantMap: {
       'groceries': [
         'whole foods', 'trader joe', 'safeway', 'kroger', 'albertsons', 'publix',
@@ -223,7 +230,7 @@
         'fresh market', 'grocery', 'supermarket', 'costco', 'sam s club',
         'bj s wholesale', 'instacart', 'fresh direct'
       ],
-      'food & drink': [
+      'food': [
         'starbucks', 'dunkin', 'peet', 'blue bottle', 'philz', 'coffee', 'cafe',
         'caffe', 'espresso', 'chipotle', 'sweetgreen', 'cava', 'panera',
         'mcdonald', 'burger king', 'wendy', 'taco bell', 'subway', 'chick-fil-a',
@@ -239,11 +246,15 @@
         'mobil', 'bp ', 'arco', 'valero', 'sunoco', 'citgo', 'texaco',
         'gas station', 'fuel', 'parking', 'parkmobile', 'spothero', 'garage',
         'metro', 'mta', 'bart', 'caltrain', 'amtrak', 'transit', 'clipper',
-        'toll', 'fastrak', 'e-zpass', 'ezpass', 'airlines', 'airline', 'air lines',
-        'united air', 'delta air', 'american air', 'southwest', 'jetblue',
-        'alaska air', 'frontier air', 'spirit air', 'hertz', 'avis', 'enterprise rent',
-        'zipcar', 'turo', 'revel', 'lime', 'bird ', 'citi bike', 'car wash',
+        'toll', 'fastrak', 'e-zpass', 'ezpass',
+        'zipcar', 'revel', 'lime', 'bird ', 'citi bike', 'car wash',
         'jiffy lube', 'autozone', 'o reilly auto', 'tire', 'dmv'
+      ],
+      'travel': [
+        'airlines', 'airline', 'air lines', 'united air', 'delta air', 'american air',
+        'southwest', 'jetblue', 'alaska air', 'frontier air', 'spirit air', 'hertz',
+        'avis', 'enterprise rent', 'turo', 'airbnb', 'hotel', 'marriott', 'hilton',
+        'hyatt', 'expedia', 'booking.com'
       ],
       'subscriptions': [
         'netflix', 'spotify', 'hulu', 'disney', 'hbo', 'max.com', 'paramount',
@@ -260,7 +271,7 @@
         'con edison', 'water dept', 'utility', 'insurance', 'geico', 'progressive',
         'state farm', 'renters ins'
       ],
-      'personal': [
+      'other': [
         'gym', 'fitness', 'equinox', 'planet fit', 'lifetime', 'crossfit',
         'yoga', 'pilates', 'barry s', 'soulcycle', 'salon', 'barber',
         'haircut', 'supercuts', 'great clips', 'spa', 'nails', 'massage',
@@ -337,25 +348,40 @@
     merchantTrailingJunk: /[\s,.#*\-]+$/,
 
     /* ---------------------------------------------------------------------
-       5. CHART COLOURS — validated for the dark surface (#262624) against the
-       lightness band, chroma floor, CVD separation and WCAG contrast.
-       Slot order is fixed; a category keeps its colour when others drop out.
+       5. CHART COLOURS — Luke's "Palette A" (docs/design/theme.css +
+       categories.ts), copied exactly. SVG attributes cannot follow CSS vars
+       across a theme switch reliably, so charts read real hex values from
+       here: FD.ui.theme.colors() returns the active theme's set.
+       The design defines one set of category colours for both themes.
+       `fees` (#FB923C) is a candidate pending Luke's approval (spec §8.1).
+       Do not change a design colour without Luke's approval.
        --------------------------------------------------------------------- */
-    colors: {
-      categories: {
-        'groceries': '#2f86ee',
-        'food & drink': '#e4622a',
-        'transport': '#0aa377',
-        'subscriptions': '#c08400',
-        'personal': '#e8458c',
-        'shopping': '#8c78ef',
-        'other': '#ea4f4e'
-      },
-      income: '#0aa377',
-      spending: '#e4622a',
-      net: '#2f86ee',
-      bar: '#2f86ee'
-    },
+    colors: (function () {
+      var categories = {
+        'food': '#5EEAD4',
+        'shopping': '#818CF8',
+        'groceries': '#A3E635',
+        'transport': '#38BDF8',
+        'entertainment': '#F472B6',
+        'subscriptions': '#C4B5FD',
+        'travel': '#FCD34D',
+        'other': '#94A3B8',
+        'fees': '#FB923C'
+      };
+      return {
+        categories: categories,
+        dark: {
+          categories: categories,
+          income: '#2DD4BF', spending: '#A78BFA', brand: '#4C8DFF',
+          grid: '#2C2C2C', muted: '#9C9C9C', track: '#2E2E2E', card: '#242424'
+        },
+        light: {
+          categories: categories,
+          income: '#0E8174', spending: '#6A4BD6', brand: '#2F6FE4',
+          grid: '#ECECE8', muted: '#5E5E5E', track: '#EEEEEA', card: '#FFFFFF'
+        }
+      };
+    })(),
 
     /* Rows whose absolute amount is below this are still imported but are
        easy to spot in the ledger. Set to 0 to disable. */

@@ -1,5 +1,5 @@
 /* Headless check of the parsing + classification pipeline.
-   Run with:  node test/run.js                                              */
+   Run with:  node test/run.cjs                                             */
 'use strict';
 
 var fs = require('fs');
@@ -67,7 +67,7 @@ var pge = chk.transactions.filter(function (t) { return /PG&E/.test(t.descriptio
 eq(pge.category, 'subscriptions', 'PG&E → subscriptions (keyword map, no category column)');
 eq(chk.transactions.filter(function (t) { return /WHOLE FOODS/.test(t.description); })[0].category, 'groceries', 'Whole Foods → groceries');
 eq(chk.transactions.filter(function (t) { return /UBER/.test(t.description); })[0].category, 'transport', 'Uber trip → transport');
-eq(chk.transactions.filter(function (t) { return /EQUINOX/.test(t.description); })[0].category, 'personal', 'Equinox → personal');
+eq(chk.transactions.filter(function (t) { return /EQUINOX/.test(t.description); })[0].category, 'other', 'Equinox → other');
 
 /* -------------------------------------------- 2. Chase credit card export */
 section('Chase credit card — Transaction Date, Post Date, Description, Category, Type, Amount, Memo');
@@ -86,8 +86,8 @@ eq(pay[0].isCardPayment, true, 'Payment Thank You flagged as a card payment');
 
 eq(card.transactions.filter(function (t) { return /NETFLIX/.test(t.description); })[0].category, 'subscriptions', 'Netflix (card category "Bills & Utilities") → subscriptions');
 eq(card.transactions.filter(function (t) { return /CHEVRON/.test(t.description); })[0].category, 'transport', 'Chevron (card category "Gas") → transport');
-eq(card.transactions.filter(function (t) { return /DELTA AIR/.test(t.description); })[0].category, 'transport', 'Delta (card category "Travel") → transport');
-eq(card.transactions.filter(function (t) { return /WALGREENS/.test(t.description); })[0].category, 'personal', 'Walgreens (card category "Health & Wellness") → personal');
+eq(card.transactions.filter(function (t) { return /DELTA AIR/.test(t.description); })[0].category, 'travel', 'Delta (card category "Travel") → travel');
+eq(card.transactions.filter(function (t) { return /WALGREENS/.test(t.description); })[0].category, 'other', 'Walgreens (card category "Health & Wellness") → other');
 eq(card.transactions.filter(function (t) { return /HOME DEPOT/.test(t.description); })[0].category, 'shopping', 'Home Depot (card category "Home") → shopping');
 
 eq(card.transactions.filter(function (t) { return /AMZN Mktp/.test(t.description); })[0].merchant, 'Amazon', 'AMZN Mktp US*2K84L9DM3 → "Amazon"');
