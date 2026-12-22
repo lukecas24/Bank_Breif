@@ -1,0 +1,81 @@
+import { json, requireSession, requireMutation, readJson } from '../lib/http.js';
+import { log } from '../lib/log.js';
+import { matchCsvRows, newCsvAccount } from '../lib/finance/csv-import.js';
+
+const MAX_ROWS = 10000;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+const validDate = (s) => {
+  if (typeof s !== 'string' || !DATE_RE.test(s)) return false;
+  const d = new Date(s + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+};
+const validRow = (r) => !!r && typeof r === 'object' && validDate(r.date)
+  && typeof r.amount === 'number' && Number.isFinite(r.amount)
+  && typeof r.description === 'string' && typeof r.merchant === 'string'
+  && typeof r.dedupeKey === 'string' && r.dedupeKey !== '';
+
+export function makeHandler(deps) {
+  return async function csv(req, res) {
+    if (!requireSession(req, res)) return;
+    if (req.method !== 'POST') return json(res, 405, { error: 'method not allowed' });
+    if (!requireMutation(req, res)) return;
+    try {
+      const body = await readJson(req);
+      if (!Array.isArray(body.rows) || body.rows.length > MAX_ROWS || !body.rows.every(validRow)) {
+        return json(res, 400, { error: 'invalid rows' });
+      }
+      const accounts = await deps.repo.getAccounts();
+      let accountId;
+      let created = null;
+      if (body.accountId !== undefined && body.accountId !== null) {
+        if (typeof body.accountId !== 'string' || !accounts.some((a) => a.id === body.accountId)) {
+          return json(res, 400, { error: 'unknown account' });
+        }
+        accountId = body.accountId;
+      } else if (typeof body.newAccountName === 'string' && body.newAccountName.trim()) {
+        const acc = newCsvAccount(body.newAccountName);
+        accountId = acc.id;
+        // A second upload under the same name reuses the account.
+        if (!accounts.some((a) => a.id === acc.id)) created = { ...acc, itemId: null };
+      } else {
+        return json(res, 400, { error: 'account required' });
+      }
+
+      const existing = created ? [] : await deps.repo.getTransactionsByAccount(accountId);
+      const m = matchCsvRows(body.rows, existing, accountId);
+
+      if (created) await deps.repo.upsertAccounts([created]);
+      if (m.insert.length) await deps.repo.upsertTransactions(m.insert);
+
+      // Rows already queued for review (same account and dedupeKey) are not queued twice.
+      const queued = new Set((await deps.repo.getCsvReview()).map((r) => `${r.row?.accountId}\u0000${r.row?.dedupeKey}`));
+      for (const r of m.review) {
+        const key = `${accountId}\u0000${r.row.dedupeKey}`;
+        if (queued.has(key)) continue;
+        queued.add(key);
+        const stored = { ...r.row, accountId };
+        if (created) stored.newAccountName = created.name;
+        await deps.repo.addCsvReview(stored, r.candidateTxId);
+      }
+
+      return json(res, 200, {
+        inserted: m.insert.length,
+        present: m.present.map(({ row }) => ({ date: row.date, description: row.description, amount: row.amount })),
+        review: m.review.length,
+      });
+    } catch (err) {
+      log.error('csv failed', err);
+      return json(res, 500, { error: 'csv failed' });
+    }
+  };
+}
+
+let real;
+export default async function handler(req, res) {
+  if (!real) {
+    const { repo } = await import('../lib/finance/repo.js');
+    real = makeHandler({ repo });
+  }
+  return real(req, res);
+}
