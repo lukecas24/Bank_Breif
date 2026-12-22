@@ -3,7 +3,7 @@
 
    A section is one registration:
      FD.router.register({ id, label, tabs: [{ id, label, render(el, ctx) }] | null,
-                          render?(el, ctx), nav?: false })
+                          render?(el, ctx), nav?: false, order?: number })
    Sections with tabs render the active tab; tabless sections render
    themselves. `nav: false` keeps a section out of the top-level tabs
    (Settings lives behind the gear). Registering an id again replaces it,
@@ -46,7 +46,8 @@
       label: String(section.label || section.id),
       tabs: tabs ? tabs.map(function (t) { return { id: t.id, label: String(t.label || t.id), render: t.render, badge: t.badge }; }) : null,
       render: section.render || null,
-      nav: section.nav !== false
+      nav: section.nav !== false,
+      order: typeof section.order === 'number' ? section.order : (section.id === DEFAULT.section ? 0 : 100)
     };
     if (!hasOwn(byId, s.id)) order.push(s.id);
     byId[s.id] = s;
@@ -56,9 +57,13 @@
 
   function get(id) { return hasOwn(byId, id) ? byId[id] : null; }
 
-  /* Top-level sections shown as tabs (nav !== false), in registration order. */
+  /* Top-level sections shown as tabs (nav !== false): the default section
+     first, then by `order` (default 100), then registration order. */
   function sections() {
-    return order.map(get).filter(function (s) { return s && s.nav; });
+    return order.map(function (id, i) { return { s: get(id), i: i }; })
+      .filter(function (x) { return x.s && x.s.nav; })
+      .sort(function (a, b) { return (a.s.order - b.s.order) || (a.i - b.i); })
+      .map(function (x) { return x.s; });
   }
 
   function tabOf(s, id) {

@@ -56,3 +56,12 @@ test('encoded-slash / backslash traversal is 404', () => {
     assert.deepEqual(d(p, { cookie: 'good' }), { action: 'deny404' }, p);
   }
 });
+test('Task 12 shell files: served with a session, gated without one', () => {
+  const files = ['/oauth-return', '/oauth-return.html', '/fonts/InterVariable.woff2', '/fonts/OFL.txt',
+    '/js/ui/charts.js', '/js/ui/drawer.js', '/js/ui/components.js', '/js/ui/theme.js', '/js/router.js',
+    '/js/api.js', '/js/plaid-link.js', '/js/settings.js', '/js/health.js', '/js/oauth-return.js', '/css/finance.css'];
+  for (const p of files) {
+    assert.deepEqual(d(p, { cookie: 'good' }), { action: 'allow' }, p);
+    assert.deepEqual(d(p), { action: 'redirect', location: '/login' }, p);
+  }
+});

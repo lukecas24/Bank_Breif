@@ -1,0 +1,20 @@
+/* ===========================================================================
+   finance.css — Finance pages (Dashboard · Ledger · To sort), built in
+   Task 13 from the Palette A tokens in styles.css only. Task 12 ships the
+   layout primitives the pages share.
+   =========================================================================== */
+
+/* A dashboard section: label row, then a responsive grid of cards. */
+.fin-section { display: grid; gap: 14px; }
+.fin-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.fin-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.fin-grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.fin-grid--2 { grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); }
+.fin-span { grid-column: 1 / -1; }
+
+/* Category swatches follow the design's --cat-* vars, e.g. class="cat-dot" style="--c: var(--cat-food)". */
+.cat-dot { width: 10px; height: 10px; border-radius: 3px; display: inline-block; background: var(--c, var(--cat-other)); }
+
+@media (max-width: 760px) {
+  .fin-grid--2 { grid-template-columns: 1fr; }
+}

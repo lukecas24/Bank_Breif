@@ -86,6 +86,18 @@ test('register: a new section (e.g. a future health section with tabs) plugs in 
   assert.deepEqual(plain(r.parse('#/health/habits')), { section: 'health', tab: 'habits' });
 });
 
+test('sections: the default section leads the nav whatever the script order', () => {
+  const sandbox = { console };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(new URL('../js/router.js', import.meta.url), 'utf8'), sandbox);
+  const r = sandbox.window.FD.router;
+  r.register({ id: 'health', label: 'Health', tabs: null, render() {} });
+  r.register({ id: 'settings', label: 'Settings', tabs: null, nav: false, render() {} });
+  r.register({ id: 'finance', label: 'Finance', tabs: [{ id: 'dashboard', label: 'Dashboard', render() {} }] });
+  assert.deepEqual(Array.from(r.sections(), (s) => s.id), ['finance', 'health']);
+});
+
 test('register: rejects malformed sections', () => {
   const r = load();
   assert.throws(() => r.register({ id: '', label: 'x', tabs: null, render() {} }));
