@@ -27,3 +27,9 @@ test('lock function is revoked from public roles; hint_category and reimbursemen
   assert.match(sql, /hint_category text/);
   assert.match(sql, /venmo_tx_id text primary key/);
 });
+
+test('lock-token migration revokes new functions from public roles', () => {
+  const m = readFileSync(new URL('../supabase/migrations/20261220000000_lock_token.sql', import.meta.url), 'utf8');
+  assert.match(m, /revoke all on function public\.app_try_lock\(text, int, text\) from public, anon, authenticated/i);
+  assert.match(m, /revoke all on function public\.app_unlock\(text, text\) from public, anon, authenticated/i);
+});

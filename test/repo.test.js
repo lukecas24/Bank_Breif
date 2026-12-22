@@ -130,12 +130,39 @@ test('getDecisions returns a Map keyed by txId', async () => {
   assert.deepEqual(m.get('t1'), { txId: 't1', sortState: 'income', userCategory: null, incomeSourceId: 's1', excluded: false });
 });
 
-test('tryLock calls the atomic rpc and returns its boolean', async () => {
+test('tryLock returns a token when taken, null otherwise', async () => {
   const c = fakeClient(() => ({ data: true, error: null }));
-  assert.equal(await makeRepo(c).tryLock('sync', 120000), true);
+  const tok = await makeRepo(c).tryLock('sync', 120000);
+  assert.equal(typeof tok, 'string');
   const r = c.calls[0];
   assert.equal(r.fn, 'app_try_lock');
-  assert.deepEqual(r.args, { p_key: 'sync', p_ttl_ms: 120000 });
+  assert.deepEqual(r.args, { p_key: 'sync', p_ttl_ms: 120000, p_token: tok });
+  assert.equal(await makeRepo(fakeClient(() => ({ data: false, error: null }))).tryLock('sync', 1), null);
+});
+
+test('unlock is owner-scoped via rpc', async () => {
+  const c = fakeClient(() => ({ data: true, error: null }));
+  await makeRepo(c).unlock('sync', 'tok');
+  assert.equal(c.calls[0].fn, 'app_unlock');
+  assert.deepEqual(c.calls[0].args, { p_key: 'sync', p_token: 'tok' });
+});
+
+test('isLocked honours expires_at', async () => {
+  const mk = (exp) => makeRepo(fakeClient(() => ({ data: exp === undefined ? null : { expires_at: exp }, error: null })));
+  assert.equal(await mk(new Date(Date.now() + 60000).toISOString()).isLocked('k'), true);
+  assert.equal(await mk(new Date(Date.now() - 60000).toISOString()).isLocked('k'), false);
+  assert.equal(await mk(undefined).isLocked('k'), false);
+});
+
+test('referencedTxIds queries decisions and both reimbursement columns', async () => {
+  const c = fakeClient((call) => {
+    if (call.table === 'fin_decisions') return { data: [{ tx_id: 'p1' }], error: null };
+    if (call.filters[0][1] === 'venmo_tx_id') return { data: [{ venmo_tx_id: 'p2' }], error: null };
+    return { data: [], error: null };
+  });
+  const got = await makeRepo(c).referencedTxIds(['p1', 'p2', 'p3']);
+  assert.deepEqual([...got].sort(), ['p1', 'p2']);
+  assert.equal(c.calls.length, 3);
 });
 
 test('errors throw without leaking row data', async () => {

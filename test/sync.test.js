@@ -30,10 +30,13 @@ function mkRepo(over = {}) {
     saveCursor: rec('saveCursor'),
     setItemStatus: rec('setItemStatus'),
     setState: async (k, v) => { calls.push(['setState', k, v]); r.state[k] = v; },
+    referencedTxIds: async (ids) => new Set(ids.filter((i) => (over.refs || ['p1']).includes(i))),
+    isLocked: async () => false,
     getState: async (k) => r.state[k] ?? null,
     getItems: async () => [{ itemId: 'i1' }],
     ...over,
   };
+  delete r.refs;
   return r;
 }
 const acctGet = async () => ({ item: { institution_id: 'ins_1' }, accounts: [{ account_id: 'a1', name: 'Chk', type: 'depository', subtype: 'checking', balances: { current: 10, available: 9, iso_currency_code: 'USD' } }] });
@@ -201,7 +204,7 @@ const post = (extra = {}) => ({ method: 'POST', headers: { host: 'x.test', origi
 
 test('concurrent POST /api/sync -> 200 and 409; unlock in finally', async () => {
   let held = false; const unlocked = [];
-  const repo = mkRepo({ tryLock: async () => { if (held) return false; held = true; return true; }, unlock: async (k) => { unlocked.push(k); held = false; } });
+  const repo = mkRepo({ tryLock: async () => { if (held) return null; held = true; return 'tok1'; }, unlock: async (k, t) => { unlocked.push([k, t]); held = false; } });
   let release; const gate = new Promise((r) => { release = r; });
   const src = { id: 'plaid', domain: 'finance', syncAll: async () => { await gate; return [{ itemId: 'i1', status: 'ok' }]; }, disconnect: async () => {} };
   const h = makeSync({ repo, sources: [src], now });
@@ -213,17 +216,17 @@ test('concurrent POST /api/sync -> 200 and 409; unlock in finally', async () => 
   await p1;
   assert.deepEqual([r1.statusCode, r2.statusCode].sort(), [200, 409]);
   assert.deepEqual(JSON.parse(r2.body), { error: 'sync running' });
-  assert.deepEqual(unlocked, ['sync:plaid']);
+  assert.deepEqual(unlocked, [['sync:plaid', 'tok1']]);
 });
 
 test('lock ttl 120000 and unlock even when syncAll throws', async () => {
   const seen = []; const unlocked = [];
-  const repo = mkRepo({ tryLock: async (k, ttl) => { seen.push([k, ttl]); return true; }, unlock: async (k) => { unlocked.push(k); } });
+  const repo = mkRepo({ tryLock: async (k, ttl) => { seen.push([k, ttl]); return 'tokX'; }, unlock: async (k, t) => { unlocked.push([k, t]); } });
   const src = { id: 'plaid', syncAll: async () => { throw new Error('boom'); } };
   const res = mkRes();
   await makeSync({ repo, sources: [src], now })(post(), res);
   assert.deepEqual(seen, [['sync:plaid', 120000]]);
-  assert.deepEqual(unlocked, ['sync:plaid']);
+  assert.deepEqual(unlocked, [['sync:plaid', 'tokX']]);
   assert.equal(res.statusCode, 500);
 });
 
@@ -234,7 +237,7 @@ test('POST /api/sync requires session and same-origin', async () => {
 });
 
 test('GET /api/sync: oldest lastSyncAt, stale, running', async () => {
-  const mk = (iso, running = false) => mkRepo({ getState: async (k) => (k === 'last_sync_at:a' ? iso : k === 'last_sync_at:b' ? '2026-12-20T11:00:00.000Z' : k === 'sync:a' ? running : null) });
+  const mk = (iso, running = false) => mkRepo({ isLocked: async (k) => k === 'sync:a' && running, getState: async (k) => (k === 'last_sync_at:a' ? iso : k === 'last_sync_at:b' ? '2026-12-20T11:00:00.000Z' : null) });
   const get = async (repo, srcs) => { const res = mkRes(); await makeSync({ repo, sources: srcs, now })({ method: 'GET', headers: { cookie: sessionCookie() } }, res); return JSON.parse(res.body); };
   const s = [{ id: 'a' }, { id: 'b' }];
   let b = await get(mk('2026-12-20T10:00:00.000Z', true), s);
@@ -249,7 +252,7 @@ test('GET /api/sync: oldest lastSyncAt, stale, running', async () => {
 });
 
 test('cron: bearer required (fail closed), runs all sources despite one failing', async () => {
-  const repo = mkRepo({ tryLock: async () => true, unlock: async () => {} });
+  const repo = mkRepo({ tryLock: async () => 'tok', unlock: async () => {} });
   const ran = [];
   const sources = [
     { id: 'a', syncAll: async () => { ran.push('a'); throw new Error('x'); } },
@@ -265,4 +268,39 @@ test('cron: bearer required (fail closed), runs all sources despite one failing'
   const saved = process.env.CRON_SECRET; delete process.env.CRON_SECRET;
   res = mkRes(); await h({ method: 'GET', headers: { authorization: 'Bearer ' } }, res); assert.equal(res.statusCode, 401);
   process.env.CRON_SECRET = saved;
+});
+
+test('count 500 is requested', async () => {
+  const plaid = mkPlaid([page()]);
+  await syncItem({ plaid, repo: mkRepo(), itemId: 'i1', now });
+  assert.equal(plaid.reqs[0].count, 500);
+});
+
+test('added then removed in one run: deleted, not upserted', async () => {
+  const repo = mkRepo();
+  await syncItem({ plaid: mkPlaid([page({ added: [ptx('p1', 5, { pending: true })], removed: [{ transaction_id: 'p1' }] })]), repo, itemId: 'i1', now });
+  assert.equal(repo.calls.filter((c) => c[0] === 'upsertTransactions').flatMap((c) => c[1]).length, 0);
+  assert.deepEqual(repo.calls.filter((c) => c[0] === 'deleteTransactions').flatMap((c) => c[1]), ['p1']);
+});
+
+test('pending and its posted row in the same added list: only posted stored, pending deleted', async () => {
+  const repo = mkRepo();
+  await syncItem({ plaid: mkPlaid([page({ added: [ptx('p1', 60, { pending: true }), ptx('p2', 72, { pending_transaction_id: 'p1' })] })]), repo, itemId: 'i1', now });
+  assert.deepEqual(repo.calls.filter((c) => c[0] === 'upsertTransactions').flatMap((c) => c[1]).map((t) => t.id), ['p2']);
+  assert.deepEqual(repo.calls.filter((c) => c[0] === 'deleteTransactions').flatMap((c) => c[1]), ['p1']);
+});
+
+test('same id in added and modified: one upsert row, the modified copy', async () => {
+  const repo = mkRepo();
+  await syncItem({ plaid: mkPlaid([page({ added: [ptx('t1', 5)], modified: [ptx('t1', 9)] })]), repo, itemId: 'i1', now });
+  const ups = repo.calls.filter((c) => c[0] === 'upsertTransactions').flatMap((c) => c[1]);
+  assert.equal(ups.length, 1);
+  assert.equal(ups[0].amount, -9);
+});
+
+test('references moved only for pending ids that have references', async () => {
+  const repo = mkRepo();
+  await syncItem({ plaid: mkPlaid([page({ added: [ptx('q2', 1, { pending_transaction_id: 'q1' }), ptx('p2', 2, { pending_transaction_id: 'p1' })] })]), repo, itemId: 'i1', now });
+  assert.deepEqual(repo.calls.filter((c) => c[0] === 'moveTxReferences').map((c) => c.slice(1)), [['p1', 'p2']]);
+  assert.deepEqual(repo.calls.find((c) => c[0] === 'deleteTransactions')[1].sort(), ['p1', 'q1']);
 });

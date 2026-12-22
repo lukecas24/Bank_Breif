@@ -14,7 +14,7 @@ export function makeHandler(deps) {
           list.push({
             id: s.id,
             lastSyncAt: (await deps.repo.getState('last_sync_at:' + s.id)) || null,
-            running: (await deps.repo.getState('sync:' + s.id)) === true,
+            running: await deps.repo.isLocked('sync:' + s.id),
           });
         }
         const times = list.map((s) => s.lastSyncAt).filter(Boolean);

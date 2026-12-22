@@ -17,15 +17,23 @@ const skip = !process.env.SUPABASE_SECRET_KEY && 'SUPABASE_SECRET_KEY not set';
 test('state and lock round-trip against the real database', { skip }, async () => {
   const repo = await import('../lib/finance/repo.js');
   const key = 'test-lock-' + Date.now();
+  let tok;
   try {
     await repo.setState('t', { a: 1 });
     assert.deepEqual(await repo.getState('t'), { a: 1 });
-    assert.equal(await repo.tryLock(key, 60000), true);
-    assert.equal(await repo.tryLock(key, 60000), false);
+    tok = await repo.tryLock(key, 60000);
+    assert.equal(typeof tok, 'string');
+    assert.equal(await repo.tryLock(key, 60000), null);
+    assert.equal(await repo.isLocked(key), true);
+    await repo.unlock(key, 'wrong-token');
+    assert.equal(await repo.isLocked(key), true);
+    await repo.unlock(key, tok);
+    assert.equal(await repo.isLocked(key), false);
   } finally {
-    await repo.unlock(key);
-    await repo.unlock('t');
+    if (tok) await repo.unlock(key, tok);
+    await repo.unlock('t', 'x');
   }
-  assert.equal(await repo.tryLock(key, 60000), true);
-  await repo.unlock(key);
+  const t2 = await repo.tryLock(key, 60000);
+  assert.ok(t2);
+  await repo.unlock(key, t2);
 });
