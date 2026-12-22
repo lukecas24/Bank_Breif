@@ -12,16 +12,43 @@ const totals = (res) => ({
   spending: [...res.rows, ...res.fees].filter((r) => r.kind === 'spending' || r.kind === 'refund').reduce((s, r) => s + r.net, 0),
 });
 
-test('rules.js patterns equal the ones in js/config.js', () => {
+test('rules.js patterns equal the derived set from js/config.js', () => {
   const sandbox = { window: {} };
   sandbox.window.window = sandbox.window;
   vm.runInNewContext(fs.readFileSync(new URL('../js/config.js', import.meta.url), 'utf8'), sandbox);
   const t = sandbox.window.FD.CONFIG.transfer;
-  const src = (a) => a.map((x) => x.source + '/' + x.flags);
-  for (const re of [...t.cardPaymentPatterns, ...t.patterns]) {
-    assert.ok(src(rules.CARD_PAYMENT_PATTERNS).includes(re.source + '/' + re.flags), String(re));
-  }
-  assert.equal(rules.CARD_PAYMENT_PATTERNS.length, new Set([...src(t.cardPaymentPatterns), ...src(t.patterns)]).size);
+  const key = (re) => re.source + '/' + re.flags;
+  const bare = '\\bautopay\\b';
+  assert.ok(t.cardPaymentPatterns.some((re) => re.source === bare));
+  const cardSpecific = (re) => /thank|chase|\(card\|loan|auto\\s\*pay|credit\\s\+card\\s\+payment|payment\\s\*-\?\\s\*\(received/.test(re.source);
+  const derived = new Set([
+    ...t.cardPaymentPatterns.filter((re) => re.source !== bare).map(key),
+    ...t.patterns.filter(cardSpecific).map(key),
+  ]);
+  assert.deepEqual(new Set(rules.CARD_PAYMENT_PATTERNS.map(key)), derived);
+  assert.equal(rules.CARD_PAYMENT_PATTERNS.length, derived.size);
+  // the generic ones are all present as pairing signals
+  const generic = t.patterns.filter((re) => !cardSpecific(re) && !derived.has(key(re)));
+  assert.deepEqual(new Set(rules.TRANSFER_SIGNAL_PATTERNS.map(key)), new Set(generic.map(key)));
+});
+
+test('unpaired generic transfer wording and utility autopay are spending', () => {
+  const { r } = run([
+    tx({ id: 'a', amount: -50, name: 'Transfer to Jordan' }),
+    tx({ id: 'b', amount: -80, name: 'PG&E AUTOPAY' }),
+  ]);
+  assert.equal(r.a.kind, 'spending');
+  assert.equal(r.b.kind, 'spending');
+});
+
+test('online transfer pairs with an opposite amount on another own account', () => {
+  const { r } = run([
+    tx({ id: 'a', amount: -200, name: 'ONLINE TRANSFER TO SAV', date: '2026-12-10' }),
+    tx({ id: 'b', accountId: 'sav', amount: 200, name: 'ONLINE TRANSFER FROM CHK', date: '2026-12-12' }),
+  ]);
+  assert.equal(r.a.kind, 'transfer');
+  assert.equal(r.b.kind, 'transfer');
+  assert.equal(r.a.pairId, r.b.pairId);
 });
 
 test('rules.js constants', () => {
