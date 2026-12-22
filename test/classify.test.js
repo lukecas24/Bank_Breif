@@ -21,14 +21,22 @@ test('rules.js patterns equal the derived set from js/config.js', () => {
   const bare = '\\bautopay\\b';
   assert.ok(t.cardPaymentPatterns.some((re) => re.source === bare));
   const cardSpecific = (re) => /thank|chase|\(card\|loan|auto\\s\*pay|credit\\s\+card\\s\+payment|payment\\s\*-\?\\s\*\(received/.test(re.source);
-  const derived = new Set([
+  // Deliberate deltas from config (rules.js is the source of truth): separator-tolerant
+  // "payment - thank you", and "epay" also matching "epayment".
+  const deltas = new Map([
+    ['payment\\s+thank\\s*-?\\s*you/i', 'payment\\s*[-–,]?\\s*thank\\s*-?\\s*you/i'],
+    ['\\bepay\\b/i', '\\bepay(ment)?\\b/i'],
+  ]);
+  const base = [
     ...t.cardPaymentPatterns.filter((re) => re.source !== bare).map(key),
     ...t.patterns.filter(cardSpecific).map(key),
-  ]);
+  ];
+  for (const k of deltas.keys()) assert.ok(base.includes(k), 'config no longer has ' + k);
+  const derived = new Set(base.map((k) => deltas.get(k) || k));
   assert.deepEqual(new Set(rules.CARD_PAYMENT_PATTERNS.map(key)), derived);
   assert.equal(rules.CARD_PAYMENT_PATTERNS.length, derived.size);
   // the generic ones are all present as pairing signals
-  const generic = t.patterns.filter((re) => !cardSpecific(re) && !derived.has(key(re)));
+  const generic = t.patterns.filter((re) => !cardSpecific(re) && !t.cardPaymentPatterns.some((c) => key(c) === key(re)));
   assert.deepEqual(new Set(rules.TRANSFER_SIGNAL_PATTERNS.map(key)), new Set(generic.map(key)));
 });
 
@@ -160,7 +168,7 @@ test('non-venmo accounts need cent-exact amounts to pair', () => {
 test('transfer pair by pfc across own accounts', () => {
   const { r } = run([
     tx({ id: 'a', amount: -100, pfcPrimary: 'TRANSFER_OUT' }),
-    tx({ id: 'b', accountId: 'cc', amount: 100, pfcPrimary: 'TRANSFER_IN' }),
+    tx({ id: 'b', accountId: 'sav', amount: 100, pfcPrimary: 'TRANSFER_IN' }),
   ]);
   assert.equal(r.a.kind, 'transfer');
   assert.equal(r.b.kind, 'transfer');
@@ -227,7 +235,7 @@ test('reimbursement reduces the charge, floored at 0', () => {
   assert.equal(r.ch.net, 0);
 });
 
-test('two identical charges and one incoming venmo: both stay spending', () => {
+test('two identical charges stay separate; incoming venmo goes to To sort', () => {
   const a = tx({ id: 'a', amount: -4.33, name: 'Starbucks' });
   const b = tx({ id: 'b', amount: -4.33, name: 'Starbucks' });
   const v = tx({ id: 'v', accountId: 'ven', amount: 4.33, counterpartyName: 'Sam' });
@@ -370,4 +378,63 @@ test('empty input', () => {
 test('unknown account role is treated as other', () => {
   const { r } = run([tx({ id: 'a', accountId: 'zzz', amount: -5 })]);
   assert.equal(r.a.kind, 'spending');
+});
+
+test('card payment: reviewer case, card credit with unmatched wording and TRANSFER_IN', () => {
+  const spend = tx({ id: 's', amount: -30, name: 'Cafe', pfcPrimary: 'FOOD_AND_DRINK' });
+  const base = totals(classify(input([spend])));
+  const { res, r } = run([
+    spend,
+    tx({ id: 'a', amount: -500, pfcDetailed: 'LOAN_PAYMENTS_CREDIT_CARD_PAYMENT' }),
+    tx({ id: 'b', accountId: 'cc', amount: 500, name: 'SOMETHING UNMATCHED', pfcPrimary: 'TRANSFER_IN' }),
+  ]);
+  assert.equal(r.a.kind, 'transfer');
+  assert.equal(r.b.kind, 'transfer');
+  assert.deepEqual(totals(res), base);
+  const r2 = run([tx({ id: 'c', accountId: 'cc', amount: 500, name: 'ONLINE PAYMENT - THANK YOU' })]).r;
+  assert.equal(r2.c.kind, 'transfer');
+  const r3 = run([tx({ id: 'c', accountId: 'cc', amount: 500, pfcPrimary: 'LOAN_PAYMENTS', pfcDetailed: 'LOAN_PAYMENTS_OTHER_PAYMENT' })]).r;
+  assert.equal(r3.c.kind, 'transfer');
+});
+
+test('card payment wording: AUTOPAY PAYMENT - THANK YOU and AMEX EPAYMENT', () => {
+  const { r } = run([
+    tx({ id: 'a', accountId: 'cc', amount: 100, name: 'AUTOPAY PAYMENT - THANK YOU' }),
+    tx({ id: 'b', amount: -100, name: 'AMEX EPAYMENT ACH PMT' }),
+  ]);
+  assert.equal(r.a.kind, 'transfer');
+  assert.equal(r.b.kind, 'transfer');
+});
+
+test('incoming venmo with TRANSFER_IN pfc is not paired away', () => {
+  const { r } = run([
+    tx({ id: 'v1', accountId: 'ven', amount: 20, counterpartyName: 'Alex', name: 'dinner', pfcPrimary: 'TRANSFER_IN' }),
+    tx({ id: 'c', amount: -20, name: 'VENMO PAYMENT' }),
+    tx({ id: 'v2', accountId: 'ven', amount: -20, counterpartyName: 'Sam', name: 'lunch' }),
+  ]);
+  assert.equal(r.v1.kind, 'to_sort');
+  assert.equal(r.v2.kind, 'spending');
+  assert.equal(r.v2.net, 20);
+  assert.equal(r.c.kind, 'transfer');
+});
+
+test('positive MEDICAL deposit on checking is a refund', () => {
+  const { r } = run([tx({ id: 'a', amount: 30, pfcPrimary: 'MEDICAL' })]);
+  assert.equal(r.a.kind, 'refund');
+  assert.equal(r.a.net, -30);
+});
+
+test('cashout and instant-transfer pairs leave totals unchanged apart from the fee', () => {
+  const spend = tx({ id: 's', amount: -30, name: 'Cafe', pfcPrimary: 'FOOD_AND_DRINK' });
+  const base = totals(classify(input([spend])));
+  let res = classify(input([spend,
+    tx({ id: 'v', accountId: 'ven', amount: -100, name: 'Transfer to bank', date: '2026-12-05' }),
+    tx({ id: 'c', amount: 100, name: 'VENMO CASHOUT', date: '2026-12-06' })]));
+  assert.deepEqual(totals(res), base);
+  res = classify(input([spend,
+    tx({ id: 'v', accountId: 'ven', amount: -100, name: 'Instant transfer' }),
+    tx({ id: 'c', amount: 98.25, name: 'VENMO CASHOUT' })]));
+  const t = totals(res);
+  assert.equal(t.income, base.income);
+  assert.equal(Math.round((t.spending - base.spending) * 100) / 100, 1.75);
 });
