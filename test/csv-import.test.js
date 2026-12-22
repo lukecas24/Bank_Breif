@@ -45,7 +45,7 @@ test('two identical CSV rows against two existing rows: both present', () => {
   assert.deepEqual(r.present.map((p) => p.txId).sort(), ['p1', 'p2']);
 });
 test('csv id already stored is present; a repeat of that id in one upload goes to review', () => {
-  const stored = ex({ id: 'csv:k9#0', source: 'csv', name: 'Whatever', merchantName: null, amount: -5 });
+  const stored = ex({ id: 'csv:a:k9#0', source: 'csv', name: 'Whatever', merchantName: null, amount: -5 });
   const r = matchCsvRows([row({ dedupeKey: 'k9#0', amount: -5 }), row({ dedupeKey: 'k9#0', amount: -5 })], [stored], 'a');
   assert.equal(r.present.length, 1);
   assert.equal(r.review.length, 1);
@@ -69,7 +69,7 @@ test('merchant tokens of 4+ letters match', () => {
 
 test('csvRowToTx maps fields, remaps categories, sets pfc hints', () => {
   const t = csvRowToTx(row(), 'a');
-  assert.equal(t.id, 'csv:k1#0');
+  assert.equal(t.id, 'csv:a:k1#0');
   assert.equal(t.source, 'csv');
   assert.equal(t.accountId, 'a');
   assert.equal(t.name, "MCDONALD'S F1234");
@@ -87,12 +87,24 @@ test('csvRowToTx maps fields, remaps categories, sets pfc hints', () => {
 });
 test('inserted rows from matchCsvRows are Tx shaped', () => {
   const r = matchCsvRows([row({ amount: -99 })], [], 'a');
-  assert.equal(r.insert[0].id, 'csv:k1#0');
+  assert.equal(r.insert[0].id, 'csv:a:k1#0');
   assert.equal(r.insert[0].accountId, 'a');
+});
+test('same rows uploaded to two accounts both insert, with distinct ids', () => {
+  const rows = [row({ amount: -99, dedupeKey: 'n#0' })];
+  const a = matchCsvRows(rows, [], 'A');
+  const stored = a.insert;
+  const b = matchCsvRows(rows, stored, 'B');
+  assert.equal(b.insert.length, 1);
+  assert.equal(b.present.length, 0);
+  assert.notEqual(a.insert[0].id, b.insert[0].id);
+  assert.equal(a.insert[0].id, 'csv:A:n#0');
+  assert.equal(b.insert[0].id, 'csv:B:n#0');
 });
 test('newCsvAccount: slug id and inferred role', () => {
   assert.deepEqual(newCsvAccount('Old Venmo!'), { id: 'csv:old-venmo', name: 'Old Venmo!', role: 'venmo' });
   assert.equal(newCsvAccount('Chase Visa Card').role, 'credit');
   assert.equal(newCsvAccount('Main Checking').role, 'checking');
+  assert.equal(newCsvAccount('Chase Debit Card').role, 'checking');
   assert.equal(newCsvAccount('Shoebox').role, 'other');
 });

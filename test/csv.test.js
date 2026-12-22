@@ -59,7 +59,7 @@ test('csv: response shape; inserts upserted; review stored with accountId', asyn
   const b = JSON.parse(res.body);
   assert.deepEqual(b, { inserted: 1, present: [{ date: '2026-12-07', description: "MCDONALD'S F1234", amount: -12 }], review: 2 });
   assert.equal(repo.log.txs.length, 1);
-  assert.equal(repo.log.txs[0].id, 'csv:n#0');
+  assert.equal(repo.log.txs[0].id, 'csv:chk:n#0');
   assert.equal(repo.log.review.length, 2);
   assert.ok(repo.log.review.every((x) => x.row.accountId === 'chk' && x.cand === 'p1'));
   assert.equal(repo.log.accounts.length, 0);
@@ -86,4 +86,27 @@ test('csv: db failure gives a generic 500', async () => {
   const res = await run(repo, mkReq({ accountId: 'chk', rows: [r1({ amount: -99 })] }));
   assert.equal(res.statusCode, 500);
   assert.ok(!res.body.includes('secret'));
+});
+test('csv: three identical rows against one existing tx: 1 present, 2 review stored, response says 2', async () => {
+  const repo = mkRepo();
+  const res = await run(repo, mkReq({ accountId: 'chk', rows: [r1(), r1(), r1()] }));
+  const b = JSON.parse(res.body);
+  assert.equal(b.present.length, 1);
+  assert.equal(b.inserted, 0);
+  assert.equal(b.review, 2);
+  assert.equal(repo.log.review.length, 2);
+  assert.equal(b.inserted + b.present.length + b.review, 3);
+});
+test('csv: review count = newly stored + already queued before this request', async () => {
+  const repo = mkRepo({ getCsvReview: async () => [{ id: 1, row: { accountId: 'chk', dedupeKey: 'k1#0' }, candidateTxId: 'p1' }] });
+  const res = await run(repo, mkReq({ accountId: 'chk', rows: [r1(), r1(), r1()] }));
+  const b = JSON.parse(res.body);
+  assert.equal(b.review, 2);
+  assert.equal(repo.log.review.length, 1); // one of the two was already queued before
+});
+test('csv: same rows into a second account do not touch the first account', async () => {
+  const repo = mkRepo({ getAccounts: async () => [{ id: 'chk', name: 'Chk' }, { id: 'sav', name: 'Sav' }], getTransactionsByAccount: async () => [] });
+  await run(repo, mkReq({ accountId: 'chk', rows: [r1({ amount: -99, dedupeKey: 'n#0' })] }));
+  await run(repo, mkReq({ accountId: 'sav', rows: [r1({ amount: -99, dedupeKey: 'n#0' })] }));
+  assert.deepEqual(repo.log.txs.map((t) => t.id), ['csv:chk:n#0', 'csv:sav:n#0']);
 });

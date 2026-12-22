@@ -48,12 +48,16 @@ export function makeHandler(deps) {
       if (created) await deps.repo.upsertAccounts([created]);
       if (m.insert.length) await deps.repo.upsertTransactions(m.insert);
 
-      // Rows already queued for review (same account and dedupeKey) are not queued twice.
-      const queued = new Set((await deps.repo.getCsvReview()).map((r) => `${r.row?.accountId}\u0000${r.row?.dedupeKey}`));
+      // Only entries queued before this request are de-duplicated (one prior entry per row, by
+      // accountId+dedupeKey). Rows repeated within the upload are always stored.
+      const prior = new Map();
+      for (const r of await deps.repo.getCsvReview()) {
+        const k = `${r.row?.accountId}\u0000${r.row?.dedupeKey}`;
+        prior.set(k, (prior.get(k) || 0) + 1);
+      }
       for (const r of m.review) {
-        const key = `${accountId}\u0000${r.row.dedupeKey}`;
-        if (queued.has(key)) continue;
-        queued.add(key);
+        const k = `${accountId}\u0000${r.row.dedupeKey}`;
+        if (prior.get(k) > 0) { prior.set(k, prior.get(k) - 1); continue; }
         const stored = { ...r.row, accountId };
         if (created) stored.newAccountName = created.name;
         await deps.repo.addCsvReview(stored, r.candidateTxId);
