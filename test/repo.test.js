@@ -221,3 +221,20 @@ test('every makeRepo function is also a named export of the module', async () =>
   const missing = Object.keys(makeRepo(fakeClient())).filter((k) => typeof mod[k] !== 'function');
   assert.deepEqual(missing, []);
 });
+
+test('setExpiringState writes value + expires_at; getUnexpiredState honours expiry', async () => {
+  const c = fakeClient(() => ({ data: null, error: null }));
+  await makeRepo(c).setExpiringState('link_token:last', { linkToken: 't', itemId: null }, '2026-12-22T16:00:00Z');
+  assert.equal(c.calls[0].table, 'app_state');
+  assert.equal(c.calls[0].op, 'upsert');
+  assert.equal(c.calls[0].payload.key, 'link_token:last');
+  assert.deepEqual(c.calls[0].payload.value, { linkToken: 't', itemId: null });
+  assert.equal(c.calls[0].payload.expires_at, '2026-12-22T16:00:00.000Z');
+  await assert.rejects(() => makeRepo(c).setExpiringState('k', 1, null));
+  const mk = (row) => makeRepo(fakeClient(() => ({ data: row, error: null })));
+  const now = Date.parse('2026-12-22T12:00:00Z');
+  assert.deepEqual(await mk({ value: { a: 1 }, expires_at: '2026-12-22T13:00:00Z' }).getUnexpiredState('k', now), { a: 1 });
+  assert.equal(await mk({ value: { a: 1 }, expires_at: '2026-12-22T11:00:00Z' }).getUnexpiredState('k', now), null);
+  assert.equal(await mk({ value: { a: 1 }, expires_at: null }).getUnexpiredState('k', now), null);
+  assert.equal(await mk(null).getUnexpiredState('k', now), null);
+});

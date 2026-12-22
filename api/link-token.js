@@ -1,9 +1,31 @@
 import { json, requireSession, requireMutation, readJson } from '../lib/http.js';
 import { log } from '../lib/log.js';
 
+// The last link token, kept server-side so /oauth-return can re-open Link with the SAME token
+// after a full-page OAuth redirect (ruling R18). Never stored in the browser. Not a lock key.
+export const LAST_TOKEN_KEY = 'link_token:last';
+const FALLBACK_TTL_MS = 30 * 60 * 1000;
+
+const isResume = (req) => {
+  try { return new URL(req.url || '/', 'http://localhost').searchParams.get('resume') === '1'; } catch { return false; }
+};
+
+async function resume(deps, res) {
+  try {
+    const v = await deps.repo.getUnexpiredState(LAST_TOKEN_KEY, deps.now());
+    if (!v || typeof v.linkToken !== 'string' || !v.linkToken) return json(res, 404, { error: 'not found' });
+    return json(res, 200, { linkToken: v.linkToken, itemId: typeof v.itemId === 'string' ? v.itemId : null });
+  } catch (err) {
+    log.error('link-token resume failed', err);
+    return json(res, 500, { error: 'resume failed' });
+  }
+}
+
 export function makeHandler(deps) {
+  const now = deps.now || (() => Date.now());
   return async function linkToken(req, res) {
     if (!requireSession(req, res)) return;
+    if (req.method === 'GET' && isResume(req)) return resume({ ...deps, now }, res);
     if (!requireMutation(req, res)) return;
     try {
       const { plaid, repo, decrypt, redirectUri } = deps;
@@ -29,6 +51,14 @@ export function makeHandler(deps) {
         };
       }
       const r = await plaid.link.createToken(request);
+      const parsed = Date.parse(r.expiration);
+      const expiresAt = new Date(Number.isFinite(parsed) ? parsed : now() + FALLBACK_TTL_MS).toISOString();
+      try {
+        await repo.setExpiringState(LAST_TOKEN_KEY, { linkToken: r.link_token, itemId: body.itemId ? String(body.itemId) : null }, expiresAt);
+      } catch (err) {
+        // Link still works in the pop-up flow; only a full-page OAuth resume is lost.
+        log.error('link-token save failed', err);
+      }
       return json(res, 200, { link_token: r.link_token });
     } catch (err) {
       log.error('link-token failed', err);
@@ -49,6 +79,7 @@ export default async function handler(req, res) {
       get plaid() { return c.plaid(); },
       repo, decrypt,
       redirectUri: () => process.env.PLAID_REDIRECT_URI || '',
+      now: () => Date.now(),
     });
   }
   return real(req, res);

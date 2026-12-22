@@ -57,11 +57,20 @@ test('encoded-slash / backslash traversal is 404', () => {
   }
 });
 test('Task 12 shell files: served with a session, gated without one', () => {
-  const files = ['/oauth-return', '/oauth-return.html', '/fonts/InterVariable.woff2', '/fonts/OFL.txt',
+  const files = ['/oauth-return', '/oauth-return.html', '/fonts/OFL.txt',
     '/js/ui/charts.js', '/js/ui/drawer.js', '/js/ui/components.js', '/js/ui/theme.js', '/js/router.js',
     '/js/api.js', '/js/plaid-link.js', '/js/settings.js', '/js/health.js', '/js/oauth-return.js', '/css/finance.css'];
   for (const p of files) {
     assert.deepEqual(d(p, { cookie: 'good' }), { action: 'allow' }, p);
     assert.deepEqual(d(p), { action: 'redirect', location: '/login' }, p);
   }
+});
+
+test('R20: exactly /fonts/InterVariable.woff2 is public; the rest of /fonts stays gated', () => {
+  assert.deepEqual(d('/fonts/InterVariable.woff2'), { action: 'allow' });
+  assert.deepEqual(d('/fonts/InterVariable.woff2', { cookie: 'good' }), { action: 'allow' });
+  for (const p of ['/fonts/OFL.txt', '/fonts/', '/fonts', '/fonts/InterVariable.woff2/x', '/fonts/InterVariable-Italic.woff2']) {
+    assert.deepEqual(d(p), { action: 'redirect', location: '/login' }, p);
+  }
+  assert.deepEqual(d('/fonts/../lib/gate.js'), { action: 'deny404' });
 });

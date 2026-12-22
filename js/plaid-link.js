@@ -14,8 +14,11 @@
    account mask overlaps (or either side has no masks). The user confirms
    before linking it again.
 
-   Nothing from Link is stored in the browser. The public token goes straight
-   to the server and is never logged.
+   FD.plaidLink.resume(receivedRedirectUri) is the OAuth-return path: the last
+   link token is kept server-side (app_state 'link_token:last', R18).
+
+   Nothing from Link is stored in the browser. The link token and the public
+   token are never put in localStorage/sessionStorage and never logged.
    =========================================================================== */
 (function (global) {
   'use strict';
@@ -96,33 +99,50 @@
     });
   }
 
+  /* Create and open Link with a token; resolves after onSuccess handling or exit. */
+  function launch(Plaid, token, itemId, receivedRedirectUri) {
+    return new Promise(function (resolve, reject) {
+      var config = {
+        token: token,
+        onSuccess: function (publicToken, metadata) {
+          afterSuccess(itemId, publicToken, metadata).then(resolve, reject);
+          try { handler.destroy(); } catch (e) { /* already gone */ }
+        },
+        onExit: function (err) {
+          try { handler.destroy(); } catch (e) { /* already gone */ }
+          if (err && global.FD.ui) global.FD.ui.toast('Plaid Link closed: ' + String(err.display_message || err.error_message || err.error_code || 'error'), 'error');
+          resolve({ status: 'exit' });
+        }
+      };
+      if (receivedRedirectUri) config.receivedRedirectUri = receivedRedirectUri;
+      var handler = Plaid.create(config);
+      handler.open();
+    });
+  }
+
   function open(opts) {
     opts = opts || {};
     var itemId = typeof opts.itemId === 'string' && opts.itemId ? opts.itemId : null;
-    var api = global.FD.api;
-    return Promise.all([loadScript(), api.post('/api/link-token', itemId ? { itemId: itemId } : {})])
+    return Promise.all([loadScript(), global.FD.api.post('/api/link-token', itemId ? { itemId: itemId } : {})])
       .then(function (res) {
-        var Plaid = res[0];
         var token = res[1] && res[1].link_token;
         if (!token) throw new Error('No link token');
-        return new Promise(function (resolve, reject) {
-          var handler = Plaid.create({
-            token: token,
-            onSuccess: function (publicToken, metadata) {
-              afterSuccess(itemId, publicToken, metadata).then(resolve, reject);
-              try { handler.destroy(); } catch (e) { /* already gone */ }
-            },
-            onExit: function (err) {
-              try { handler.destroy(); } catch (e) { /* already gone */ }
-              if (err && global.FD.ui) global.FD.ui.toast('Plaid Link closed: ' + String(err.display_message || err.error_message || err.error_code || 'error'), 'error');
-              resolve({ status: 'exit' });
-            }
-          });
-          handler.open();
-        });
+        return launch(res[0], token, itemId, null);
+      });
+  }
+
+  /* OAuth return (ruling R18): re-open Link with the SAME token, fetched from the
+     server (GET /api/link-token?resume=1), and receivedRedirectUri = this URL.
+     onSuccess then follows the normal exchange / update-mode sync path. */
+  function resume(receivedRedirectUri) {
+    return Promise.all([loadScript(), global.FD.api.get('/api/link-token?resume=1')])
+      .then(function (res) {
+        var r = res[1] || {};
+        if (typeof r.linkToken !== 'string' || !r.linkToken) throw new Error('No link session to resume');
+        return launch(res[0], r.linkToken, typeof r.itemId === 'string' && r.itemId ? r.itemId : null, receivedRedirectUri);
       });
   }
 
   global.FD = global.FD || {};
-  global.FD.plaidLink = { open: open, findDuplicate: findDuplicate, SRC: SRC };
+  global.FD.plaidLink = { open: open, resume: resume, findDuplicate: findDuplicate, SRC: SRC };
 })(window);

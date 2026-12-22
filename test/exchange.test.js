@@ -32,6 +32,7 @@ const fakeRepo = () => {
   r.saveItem = async (i) => { r.items.push(i); };
   r.upsertAccounts = async (a) => { r.accounts.push(...a); };
   r.getItemSecret = async () => ({ accessTokenEnc: encrypt('access-sandbox-upd'), cursor: null });
+  r.setExpiringState = async () => {};
   return r;
 };
 function mkRes() {

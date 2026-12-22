@@ -1,3 +1,10 @@
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/InterVariable.woff2") format("woff2");
+}
 :root {
   --bg: #1A1A1A;
   --card: #242424;
@@ -8,7 +15,7 @@
   --btn-text: #111111;
   --radius-card: 16px;
   --radius-control: 10px;
-  --font: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: Inter, system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
 body {

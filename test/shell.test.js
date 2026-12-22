@@ -207,3 +207,47 @@ test('CSP: Plaid origins only, no Supabase, no inline scripts', () => {
   assert.ok(!/supabase/.test(csp));
   assert.ok(!dir['script-src'].includes("'unsafe-inline'"));
 });
+
+test('oauth-return: re-opens Link with the server-held token and receivedRedirectUri, then exchanges', async () => {
+  const calls = [];
+  const win = makeWindow({
+    fetch: async (url, init) => {
+      calls.push({ url, method: init.method, body: init.body });
+      if (url === '/api/link-token?resume=1') return json(200, { linkToken: 'link-sandbox-abc', itemId: null });
+      if (url === '/api/items') return json(200, []);
+      if (url === '/api/exchange') return json(200, { itemId: 'item9' });
+      return json(404, { error: 'not found' });
+    },
+  });
+  const href = 'https://app.test/oauth-return?oauth_state_id=abc-123';
+  win.location.href = href;
+  win.location.search = '?oauth_state_id=abc-123';
+  let created;
+  win.Plaid = { create(cfg) { created = cfg; return { open() { cfg.onSuccess('public-sandbox-1', { institution: { name: 'Bank' }, accounts: [] }); }, destroy() {} }; } };
+  const msg = win.document.createElement('p'); msg.id = 'oauth-msg'; win.document.body.appendChild(msg);
+  const toast = win.document.createElement('div'); toast.id = 'toast'; win.document.body.appendChild(toast);
+  const html = fs.readFileSync('oauth-return.html', 'utf8');
+  const scripts = [...html.matchAll(/<script src="\/?([^"]+)"/g)].map((m) => m[1]);
+  loadScripts(win, scripts);
+  for (let i = 0; i < 6; i++) await tick();
+  assert.equal(created.token, 'link-sandbox-abc');
+  assert.equal(created.receivedRedirectUri, href);
+  const ex = calls.find((c) => c.url === '/api/exchange');
+  assert.ok(ex && ex.method === 'POST');
+  assert.equal(ex.body, '{"public_token":"public-sandbox-1"}');
+  assert.equal(win.location.assigned, '/#/settings');
+  assert.deepEqual([...win.storage.keys()].filter((k) => k !== 'bb-theme'), [], 'no token in browser storage');
+});
+
+test('oauth-return: an expired or missing token (404) says so and links nothing', async () => {
+  const calls = [];
+  const win = makeWindow({ fetch: async (url, init) => { calls.push({ url, method: init.method }); return json(404, { error: 'not found' }); } });
+  win.location.search = '?oauth_state_id=x';
+  win.location.href = 'https://app.test/oauth-return?oauth_state_id=x';
+  win.Plaid = { create() { throw new Error('should not open'); } };
+  const msg = win.document.createElement('p'); msg.id = 'oauth-msg'; win.document.body.appendChild(msg);
+  loadScripts(win, ['js/ui/theme.js', 'js/api.js', 'js/ui/components.js', 'js/plaid-link.js', 'js/oauth-return.js']);
+  for (let i = 0; i < 6; i++) await tick();
+  assert.match(msg.textContent, /expired/);
+  assert.ok(!calls.some((c) => c.method === 'POST'));
+});
