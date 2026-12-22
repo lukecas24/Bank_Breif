@@ -298,7 +298,7 @@ test('income sources: by payer and band, and by explicit decision', () => {
     { id: 'src1', name: 'Acme', payerKey: 'acme payroll', accountId: null, amountMin: 1500, amountMax: 2500 },
   ];
   const { r } = run([
-    tx({ id: 'a', amount: 2000, name: 'ACME  Payroll!' }),
+    tx({ id: 'a', amount: 2000, name: 'ACME  Payroll 42' }),
     tx({ id: 'b', amount: 9000, name: 'ACME Payroll' }),
     tx({ id: 'c', amount: 40, name: 'Odd deposit' }),
   ], { incomeSources, decisions: decisionMap({ txId: 'c', incomeSourceId: 'src1' }) });
