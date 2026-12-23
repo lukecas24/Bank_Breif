@@ -258,7 +258,8 @@ and a few thousand rows make this cheap.
   `POST /api/exchange {public_token, institution}` exchanges the token, encrypts
   and stores the access token, stores accounts and runs the first sync.
   `/oauth-return.html` (session-gated) reinitialises Link with
-  `receivedRedirectUri` for OAuth banks.
+  `receivedRedirectUri` for OAuth banks. *(Note: with `cleanUrls` it is served
+  at `/oauth-return`; `PLAID_REDIRECT_URI` must be `https://<prod-domain>/oauth-return`.)*
 - **Update mode:** when sync gets `ITEM_LOGIN_REQUIRED` (or
   `PENDING_EXPIRATION`), the item is marked `login_required`. Settings shows
   "Re-login needed". The button requests a link token with `access_token` set

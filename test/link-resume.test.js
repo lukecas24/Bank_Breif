@@ -107,3 +107,26 @@ test('GET ?resume=1 is 401 without a session; plain GET is still rejected', asyn
   const plain = await handler(repo)({ method: 'GET', url: '/api/link-token', headers: { host: 'app.test', cookie: cookie() } });
   assert.equal(plain.statusCode, 403);
 });
+
+test('PLAID_REDIRECT_URI whose path is not /oauth-return logs once (no URI in the log); a correct one is silent', async () => {
+  const lines = [];
+  const orig = console.log; console.log = (...a) => lines.push(a.join(' '));
+  try {
+    const mk = (uri) => {
+      const h = makeHandler({ plaid: plaid(), repo: stateRepo(), decrypt, redirectUri: () => uri, now: () => NOW });
+      return async () => { const res = mkRes(); await h(post({}), res); return res; };
+    };
+    const good = mk('https://app.test/oauth-return');
+    await good(); await good();
+    assert.deepEqual(lines, []);
+    const bad = mk('https://app.test/oauth-return.html');
+    const r = await bad(); await bad();
+    assert.equal(r.statusCode, 200, 'still works: Plaid decides');
+    assert.equal(lines.length, 1, 'once per instance');
+    assert.match(lines[0], /redirect_uri_path_mismatch/);
+    assert.ok(!lines[0].includes('app.test') && !lines[0].includes('.html'));
+    const unset = mk('');
+    await unset();
+    assert.equal(lines.length, 1);
+  } finally { console.log = orig; }
+});

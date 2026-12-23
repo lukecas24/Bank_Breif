@@ -5,6 +5,12 @@ import { log } from '../lib/log.js';
 // after a full-page OAuth redirect (ruling R18). Never stored in the browser. Not a lock key.
 export const LAST_TOKEN_KEY = 'link_token:last';
 const FALLBACK_TTL_MS = 30 * 60 * 1000;
+// vercel.json has cleanUrls: the page is served at /oauth-return, never /oauth-return.html.
+export const OAUTH_RETURN_PATH = '/oauth-return';
+
+const redirectPathOk = (uri) => {
+  try { return new URL(uri).pathname === OAUTH_RETURN_PATH; } catch { return false; }
+};
 
 const isResume = (req) => {
   try { return new URL(req.url || '/', 'http://localhost').searchParams.get('resume') === '1'; } catch { return false; }
@@ -23,6 +29,7 @@ async function resume(deps, res) {
 
 export function makeHandler(deps) {
   const now = deps.now || (() => Date.now());
+  let warned = false;
   return async function linkToken(req, res) {
     if (!requireSession(req, res)) return;
     if (req.method === 'GET' && isResume(req)) return resume({ ...deps, now }, res);
@@ -37,7 +44,14 @@ export function makeHandler(deps) {
         user: { client_user_id: 'owner' },
       };
       const ru = redirectUri();
-      if (ru) base.redirect_uri = ru;
+      if (ru) {
+        base.redirect_uri = ru;
+        if (!warned && !redirectPathOk(ru)) {
+          warned = true;
+          // The URI itself is not logged; see README "Setup and release".
+          log.info('PLAID_REDIRECT_URI path is not /oauth-return', { status: 'redirect_uri_path_mismatch' });
+        }
+      }
       let request;
       if (body.itemId) {
         const secret = await repo.getItemSecret(String(body.itemId));

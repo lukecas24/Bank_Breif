@@ -134,6 +134,34 @@ code; what protects the data is Row Level Security, not the key. Never put a
 never breaks if the table isn't there yet. Set `mode: 'local'` to ignore
 Supabase entirely, or `'supabase'` to surface an error instead of falling back.
 
+## Setup and release (Plaid)
+
+The Plaid dashboard runs on Vercel (`api/*.js` functions, Supabase server-side
+only). Before the first Production deploy:
+
+- **Redirect URI.** `vercel.json` sets `cleanUrls: true`, so the OAuth return
+  page is served at `/oauth-return`, **not** `/oauth-return.html`. Set
+  `PLAID_REDIRECT_URI=https://<prod-domain>/oauth-return` exactly (no `.html`,
+  no trailing slash) and register the same string under *Allowed redirect URIs*
+  in the Plaid dashboard. `api/link-token` logs
+  `redirect_uri_path_mismatch` once if the path is anything else.
+- **OAuth banks only work on that domain.** Preview deployments get their own
+  hostnames, which are not registered, so OAuth institutions (e.g. Chase) fail
+  there. Test OAuth on the Production domain only.
+- **Rotate the Plaid secret before Production.** The secret used during
+  development and Sandbox testing must not carry over: rotate it in the Plaid
+  dashboard and update `PLAID_SECRET` in Vercel.
+- **Trial plan: 10 Items.** Plaid's Trial plan caps the account at 10 linked
+  Items (bank connections).
+- **Unlink does not free a Trial slot.** `/item/remove` deletes the connection,
+  but on the Trial plan the slot stays used. Link only what you need.
+- **Function duration.** `vercel.json` pins `maxDuration: 60` for
+  `api/**/*.js` (cron included). The sync lock TTL (120 s, `lib/sources/run.js`)
+  must stay >= that value.
+- **Sync status.** A sync that fails for an item marks it `error` (with Plaid's
+  error code) and Settings shows "Sync error"; `last_sync_at` only advances when
+  at least one item synced. The daily cron returns 500 when every item failed.
+
 ## Deploying
 
 The app is static — any static host works. For Vercel:
