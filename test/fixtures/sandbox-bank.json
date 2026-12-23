@@ -1,0 +1,125 @@
+{
+ "override_accounts": [
+  {
+   "type": "depository",
+   "subtype": "checking",
+   "starting_balance": 4000,
+   "meta": {
+    "name": "Checking",
+    "mask": "1111"
+   },
+   "transactions": [
+    {
+     "date_transacted": "M+0",
+     "date_posted": "M+0",
+     "amount": -2000,
+     "description": "T-HOUSE PAYROLL",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M-14",
+     "date_posted": "M-14",
+     "amount": -2000,
+     "description": "T-HOUSE PAYROLL",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+2",
+     "date_posted": "M+2",
+     "amount": 60,
+     "description": "PIZZA PALACE",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+5",
+     "date_posted": "M+5",
+     "amount": 500,
+     "description": "Payment to Chase card",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+6",
+     "date_posted": "M+6",
+     "amount": -100,
+     "description": "VENMO CASHOUT",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+8",
+     "date_posted": "M+8",
+     "amount": -98.25,
+     "description": "VENMO CASHOUT",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+9",
+     "date_posted": "M+9",
+     "amount": 40,
+     "description": "VENMO PAYMENT",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+1",
+     "date_posted": "M+1",
+     "amount": 15.49,
+     "description": "NETFLIX",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M-29",
+     "date_posted": "M-29",
+     "amount": 15.49,
+     "description": "NETFLIX",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M-59",
+     "date_posted": "M-59",
+     "amount": 15.49,
+     "description": "NETFLIX",
+     "iso_currency_code": "USD"
+    }
+   ]
+  },
+  {
+   "type": "credit",
+   "subtype": "credit card",
+   "starting_balance": 500,
+   "meta": {
+    "name": "Credit Card",
+    "mask": "2222",
+    "limit": 5000
+   },
+   "transactions": [
+    {
+     "date_transacted": "M+3",
+     "date_posted": "M+3",
+     "amount": 120,
+     "description": "WHOLE FOODS",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+4",
+     "date_posted": "M+4",
+     "amount": 35,
+     "description": "UBER",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+5",
+     "date_posted": "M+5",
+     "amount": -500,
+     "description": "Payment Thank You",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+7",
+     "date_posted": "M+7",
+     "amount": -25,
+     "description": "UBER",
+     "iso_currency_code": "USD"
+    }
+   ]
+  }
+ ]
+}

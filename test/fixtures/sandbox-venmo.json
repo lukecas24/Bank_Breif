@@ -1,0 +1,43 @@
+{
+ "override_accounts": [
+  {
+   "type": "depository",
+   "subtype": "checking",
+   "starting_balance": 0,
+   "meta": {
+    "name": "Venmo",
+    "mask": "3333"
+   },
+   "transactions": [
+    {
+     "date_transacted": "M+4",
+     "date_posted": "M+4",
+     "amount": -20,
+     "description": "Alex pizza",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+6",
+     "date_posted": "M+6",
+     "amount": 100,
+     "description": "Transfer to bank",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+8",
+     "date_posted": "M+8",
+     "amount": 100,
+     "description": "Instant transfer",
+     "iso_currency_code": "USD"
+    },
+    {
+     "date_transacted": "M+9",
+     "date_posted": "M+9",
+     "amount": 40,
+     "description": "Sam climbing",
+     "iso_currency_code": "USD"
+    }
+   ]
+  }
+ ]
+}
