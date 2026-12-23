@@ -3,7 +3,7 @@
 
    Connections → Plaid   items (GET /api/items), status, last sync, accounts
                          with a role select (decide accountRole), Link new,
-                         Re-login (login_required), Unlink (DELETE /api/items)
+                         Re-login (login_required or an ITEM_* error), Unlink (DELETE /api/items)
    Finance               savings goal (decide goal), income sources
                          (decide incomeSource: rename, band, delete)
    Appearance            Dark / Light (FD.ui.theme)
@@ -53,10 +53,19 @@
 
   /* --------------------------------------------------------- connections */
 
-  function statusPill(status) {
-    var map = { ok: ['OK', 'ok'], login_required: ['Re-login needed', 'warn'] };
-    var m = map[status] || ['Error', 'err'];
-    return el('span', { class: 'status-pill status-' + m[1] }, m[0]);
+  function statusPill(item) {
+    var map = { ok: ['OK', 'ok'], login_required: ['Re-login needed', 'warn'], error: ['Sync error', 'err'] };
+    var m = map[item.status] || ['Error', 'err'];
+    var text = m[0];
+    if (item.status === 'error' && item.errorCode) text += ' · ' + item.errorCode;
+    return el('span', { class: 'status-pill status-' + m[1], title: item.errorCode || null }, text);
+  }
+
+  /* Update mode fixes login_required and the ITEM_* errors (the Item itself,
+     not Plaid or the bank, is what needs attention). */
+  function needsRelogin(item) {
+    return item.status === 'login_required' ||
+      (item.status === 'error' && /^ITEM_/.test(String(item.errorCode || '')));
   }
 
   function roleSelect(acc) {
@@ -80,7 +89,7 @@
   function itemCard(item) {
     var name = item.institutionName || 'Bank';
     var actions = [];
-    if (item.status === 'login_required') {
+    if (needsRelogin(item)) {
       var relog = el('button', { type: 'button', class: 'btn-primary' }, 'Re-login');
       relog.addEventListener('click', function () {
         busy(relog, true);
@@ -124,7 +133,7 @@
           el('span', { class: 'conn-name' }, name),
           el('span', { class: 'settings-row-sub' }, 'Last sync ' + ui.ago(item.lastSyncedAt))
         ]),
-        statusPill(item.status)
+        statusPill(item)
       ]),
       accounts.length ? el('ul', { class: 'settings-list' }, accounts) : ui.components.emptyState('No accounts yet.'),
       el('div', { class: 'settings-actions' }, actions)

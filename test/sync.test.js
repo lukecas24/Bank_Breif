@@ -185,6 +185,45 @@ test('syncAll sets last_sync_at even when an item needs login; one item failing 
   assert.equal(repo.state['last_sync_at:plaid'], new Date(NOW).toISOString());
 });
 
+test('syncAll: a failing item gets status error with its Plaid code; a later success sets ok', async () => {
+  const repo = mkRepo({ getItems: async () => [{ itemId: 'i1' }, { itemId: 'i2' }] });
+  const plaid = mkPlaid([], {});
+  let n = 0;
+  plaid.transactions.sync = async () => { n++; if (n === 1) throw plaidErr('INSTITUTION_DOWN'); if (n === 2) throw new Error('db exploded with secret detail'); return page(); };
+  const res = await makePlaidSource({ plaid, repo }).syncAll({ now });
+  assert.deepEqual(res, [
+    { itemId: 'i1', status: 'error', errorCode: 'INSTITUTION_DOWN' },
+    { itemId: 'i2', status: 'error', errorCode: null },
+  ]);
+  const st = repo.calls.filter((c) => c[0] === 'setItemStatus').map((c) => c.slice(1));
+  assert.deepEqual(st, [['i1', 'error', 'INSTITUTION_DOWN'], ['i2', 'error', null]]);
+  // A later good run for i1 puts it back to ok.
+  const repo2 = mkRepo();
+  await makePlaidSource({ plaid: mkPlaid([page()]), repo: repo2 }).syncAll({ now });
+  assert.deepEqual(repo2.calls.filter((c) => c[0] === 'setItemStatus').map((c) => c.slice(1)), [['i1', 'ok', null]]);
+});
+
+test('syncAll: last_sync_at does not advance when every item fails; does with zero items', async () => {
+  const repo = mkRepo({ getItems: async () => [{ itemId: 'i1' }, { itemId: 'i2' }] });
+  const plaid = mkPlaid([], {});
+  let n = 0;
+  plaid.transactions.sync = async () => { n++; throw plaidErr(n === 1 ? 'ITEM_LOGIN_REQUIRED' : 'INTERNAL_SERVER_ERROR'); };
+  const res = await makePlaidSource({ plaid, repo }).syncAll({ now });
+  assert.deepEqual(res.map((r) => [r.status, r.errorCode]), [['login_required', 'ITEM_LOGIN_REQUIRED'], ['error', 'INTERNAL_SERVER_ERROR']]);
+  assert.equal(repo.state['last_sync_at:plaid'], undefined);
+
+  const empty = mkRepo({ getItems: async () => [] });
+  await makePlaidSource({ plaid, repo: empty }).syncAll({ now });
+  assert.equal(empty.state['last_sync_at:plaid'], new Date(NOW).toISOString());
+});
+
+test('syncAll: a failing status write does not stop the run', async () => {
+  const repo = mkRepo({ getItems: async () => [{ itemId: 'i1' }], setItemStatus: async () => { throw new Error('db down'); } });
+  const plaid = mkPlaid([plaidErr('INSTITUTION_DOWN')]);
+  const res = await makePlaidSource({ plaid, repo }).syncAll({ now });
+  assert.deepEqual(res, [{ itemId: 'i1', status: 'error', errorCode: 'INSTITUTION_DOWN' }]);
+});
+
 test('disconnect removes at Plaid then cascades', async () => {
   const removed = [];
   const repo = mkRepo({ deleteItemCascade: async (id) => { removed.push(['cascade', id]); } });
@@ -217,6 +256,25 @@ test('concurrent POST /api/sync -> 200 and 409; unlock in finally', async () => 
   assert.deepEqual([r1.statusCode, r2.statusCode].sort(), [200, 409]);
   assert.deepEqual(JSON.parse(r2.body), { error: 'sync running' });
   assert.deepEqual(unlocked, [['sync:plaid', 'tok1']]);
+  assert.deepEqual(JSON.parse(r1.body), { ok: true, synced: 1, failed: 0, results: { plaid: [{ itemId: 'i1', status: 'ok' }] } });
+});
+
+test('POST /api/sync reports per-item failures by code only', async () => {
+  const repo = mkRepo({ tryLock: async () => 'tok', unlock: async () => {} });
+  const src = { id: 'plaid', syncAll: async () => [
+    { itemId: 'i1', status: 'ok', added: 2, modified: 0, removed: 0 },
+    { itemId: 'i2', status: 'error', errorCode: 'INSTITUTION_DOWN' },
+    { itemId: 'i3', status: 'login_required', errorCode: 'ITEM_LOGIN_REQUIRED' },
+  ] };
+  const res = mkRes();
+  await makeSync({ repo, sources: [src], now })(post(), res);
+  assert.equal(res.statusCode, 200);
+  const b = JSON.parse(res.body);
+  assert.equal(b.ok, false);
+  assert.equal(b.synced, 1);
+  assert.equal(b.failed, 2);
+  assert.deepEqual(b.results.plaid.map((r) => [r.itemId, r.status, r.errorCode ?? null]),
+    [['i1', 'ok', null], ['i2', 'error', 'INSTITUTION_DOWN'], ['i3', 'login_required', 'ITEM_LOGIN_REQUIRED']]);
 });
 
 test('lock ttl 120000 and unlock even when syncAll throws', async () => {
@@ -268,6 +326,35 @@ test('cron: bearer required (fail closed), runs all sources despite one failing'
   const saved = process.env.CRON_SECRET; delete process.env.CRON_SECRET;
   res = mkRes(); await h({ method: 'GET', headers: { authorization: 'Bearer ' } }, res); assert.equal(res.statusCode, 401);
   process.env.CRON_SECRET = saved;
+});
+
+test('cron: 500 when every item failed, 200 with counts when some synced; no messages in the body', async () => {
+  const repo = mkRepo({ tryLock: async () => 'tok', unlock: async () => {} });
+  const auth = { method: 'GET', headers: { authorization: 'Bearer cron-secret-xyz' } };
+  const allBad = [{ id: 'plaid', syncAll: async () => [{ itemId: 'i1', status: 'error', errorCode: 'INSTITUTION_DOWN' }, { itemId: 'i2', status: 'login_required', errorCode: 'ITEM_LOGIN_REQUIRED' }] }];
+  let res = mkRes(); await makeCron({ repo, sources: allBad, now })(auth, res);
+  assert.equal(res.statusCode, 500);
+  let b = JSON.parse(res.body);
+  assert.equal(b.ok, false);
+  assert.equal(b.synced, 0);
+  assert.equal(b.failed, 2);
+  assert.deepEqual(b.results.plaid.map((r) => r.errorCode), ['INSTITUTION_DOWN', 'ITEM_LOGIN_REQUIRED']);
+
+  const mixed = [{ id: 'plaid', syncAll: async () => [{ itemId: 'i1', status: 'ok' }, { itemId: 'i2', status: 'error', errorCode: null }] }];
+  res = mkRes(); await makeCron({ repo, sources: mixed, now })(auth, res);
+  assert.equal(res.statusCode, 200);
+  b = JSON.parse(res.body);
+  assert.deepEqual([b.ok, b.synced, b.failed], [false, 1, 1]);
+
+  const thrown = [{ id: 'plaid', syncAll: async () => { throw new Error('secret-ish message'); } }];
+  res = mkRes(); await makeCron({ repo, sources: thrown, now })(auth, res);
+  assert.equal(res.statusCode, 500);
+  assert.ok(!res.body.includes('secret-ish'));
+  assert.equal(JSON.parse(res.body).sources.plaid, 'error');
+
+  const none = [{ id: 'plaid', syncAll: async () => [] }];
+  res = mkRes(); await makeCron({ repo, sources: none, now })(auth, res);
+  assert.equal(res.statusCode, 200);
 });
 
 test('count 500 is requested', async () => {

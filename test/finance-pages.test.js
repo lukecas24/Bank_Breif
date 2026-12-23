@@ -540,3 +540,44 @@ test('no FD.trends anywhere, finance.css uses tokens only', () => {
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(css), 'no raw hex in finance.css');
   assert.ok(!/rgba?\(\s*\d/.test(css), 'no raw rgb in finance.css');
 });
+
+test('sync toast: "Synced." only when every item synced; failures say so, even on a quiet boot sync', async () => {
+  const okBody = { ok: true, synced: 1, failed: 0, results: { plaid: [{ itemId: 'i1', status: 'ok' }] } };
+  const badBody = { ok: false, synced: 1, failed: 1, results: { plaid: [{ itemId: 'i1', status: 'ok' }, { itemId: 'i2', status: 'error', errorCode: 'INSTITUTION_DOWN' }] } };
+  const fresh = (m) => (m === 'GET' ? reply(200, { lastSyncAt: new Date(NOW - 3600e3).toISOString(), stale: false, sources: [] }) : null);
+
+  let b = await ready({ sync: (m) => fresh(m) || reply(200, okBody) });
+  await b.FD.app.runSync();
+  assert.equal(b.$('toast').textContent, 'Synced.');
+
+  b = await ready({ sync: (m) => fresh(m) || reply(200, badBody) });
+  await b.FD.app.runSync();
+  assert.match(b.$('toast').textContent, /^Sync finished with errors: 1 connection did not sync/);
+  assert.ok(!/^Synced\./.test(b.$('toast').textContent));
+
+  const stale = (m) => (m === 'GET' ? reply(200, { lastSyncAt: null, stale: true, sources: [] }) : reply(200, { ...badBody, synced: 0, failed: 2 }));
+  b = boot({ sync: stale, fastTimers: true });
+  await b.FD.app.booted;
+  assert.match(b.$('toast').textContent, /^Sync finished with errors: 2 connections did not sync/);
+});
+
+test('settings: an error item shows a "Sync error" pill with its code; ITEM_* codes offer Re-login', async () => {
+  const items = [
+    { itemId: 'i1', institutionName: 'Bank One', status: 'error', errorCode: 'INSTITUTION_DOWN', lastSyncedAt: null, accounts: [] },
+    { itemId: 'i2', institutionName: 'Bank Two', status: 'error', errorCode: 'ITEM_LOCKED', lastSyncedAt: null, accounts: [] },
+    { itemId: 'i3', institutionName: 'Bank Three', status: 'ok', errorCode: null, lastSyncedAt: null, accounts: [] },
+  ];
+  const b = await ready({ hash: '#/settings', intercept: (url, init) => (url === '/api/items' && init.method === 'GET' ? reply(200, items) : null) });
+  await settle();
+  const cards = b.$('main').find((n) => n.className === 'conn-list').children;
+  assert.equal(cards.length, 3);
+  const pill = (c) => c.find((n) => /status-pill/.test(n.className));
+  const relogin = (c) => c.find((n) => n.tagName === 'BUTTON' && n.textContent === 'Re-login');
+  assert.equal(pill(cards[0]).textContent, 'Sync error · INSTITUTION_DOWN');
+  assert.match(pill(cards[0]).className, /status-err/);
+  assert.ok(!relogin(cards[0]), 'a bank outage is not fixed by logging in again');
+  assert.equal(pill(cards[1]).textContent, 'Sync error · ITEM_LOCKED');
+  assert.ok(relogin(cards[1]), 'ITEM_* offers update mode');
+  assert.equal(pill(cards[2]).textContent, 'OK');
+  assert.ok(!relogin(cards[2]));
+});

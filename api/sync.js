@@ -1,6 +1,6 @@
 import { json, requireSession, requireMutation } from '../lib/http.js';
 import { log } from '../lib/log.js';
-import { runLocked } from '../lib/sources/run.js';
+import { runLocked, summarize, publicResults } from '../lib/sources/run.js';
 
 const STALE_MS = 4 * 3600 * 1000;
 
@@ -30,10 +30,11 @@ export function makeHandler(deps) {
       let busy = false;
       for (const s of deps.sources) {
         const r = await runLocked(s, { repo: deps.repo, now: deps.now });
-        if (r.busy) busy = true; else results[s.id] = r.results;
+        if (r.busy) busy = true; else results[s.id] = publicResults(r.results);
       }
       if (busy) return json(res, 409, { error: 'sync running' });
-      return json(res, 200, { results });
+      // 200 even when items failed: the request itself worked; the body says what did not.
+      return json(res, 200, { ...summarize(results), results });
     } catch (err) {
       log.error('sync failed', err);
       return json(res, 500, { error: 'sync failed' });

@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { json } from '../../lib/http.js';
 import { log } from '../../lib/log.js';
-import { runLocked } from '../../lib/sources/run.js';
+import { runLocked, summarize, publicResults } from '../../lib/sources/run.js';
 
 function bearerOk(header) {
   const secret = process.env.CRON_SECRET;
@@ -13,17 +13,26 @@ function bearerOk(header) {
 export function makeHandler(deps) {
   return async function cron(req, res) {
     if (!bearerOk(req.headers.authorization)) return json(res, 401, { error: 'unauthorized' });
-    const out = {};
+    const out = {}, results = {};
     for (const s of deps.sources) {
       try {
         const r = await runLocked(s, { repo: deps.repo, now: deps.now });
         out[s.id] = r.busy ? 'busy' : 'ok';
+        if (!r.busy) results[s.id] = publicResults(r.results);
       } catch (err) {
         log.error('cron source failed', err, { source: s.id });
         out[s.id] = 'error';
       }
     }
-    return json(res, 200, { sources: out });
+    const sum = summarize(results);
+    const errored = Object.values(out).filter((v) => v === 'error').length;
+    if (errored) sum.ok = false;
+    // Non-2xx so Vercel marks the run failed: every item failed, or nothing ran because
+    // every source that ran threw.
+    const ran = Object.values(out).filter((v) => v !== 'busy').length;
+    const allFailed = (sum.synced + sum.failed > 0 && sum.synced === 0) || (ran > 0 && errored === ran);
+    if (allFailed) log.info('cron sync all failed', { count: sum.failed });
+    return json(res, allFailed ? 500 : 200, { ...sum, sources: out, results });
   };
 }
 

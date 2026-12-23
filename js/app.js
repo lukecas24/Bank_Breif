@@ -87,8 +87,9 @@
   }
 
   /* The one sync path. opts.retries: how many times a 409 is retried
-     (every RETRY_MS). opts.quiet: no success or 409 toast. Resolves to
-     true when a sync ran. */
+     (every RETRY_MS). opts.quiet: no success or 409 toast (a sync that
+     finished with failed items is always toasted). Resolves to true when
+     a sync ran. */
   function runSync(opts) {
     opts = opts || {};
     if (state.syncing) return Promise.resolve(false);
@@ -96,8 +97,11 @@
     render();
     var left = opts.retries || 0;
     function attempt() {
-      return api.post('/api/sync').then(function () {
-        if (!opts.quiet) ui.toast('Synced.');
+      return api.post('/api/sync').then(function (body) {
+        // The POST is 200 even when items failed; the body counts them (failed: n).
+        var failed = body && typeof body.failed === 'number' ? body.failed : 0;
+        if (failed) ui.toast('Sync finished with errors: ' + failed + (failed === 1 ? ' connection' : ' connections') + ' did not sync. See Settings.', 'error');
+        else if (!opts.quiet) ui.toast('Synced.');
         return true;
       }, function (e) {
         if (e.status === 409 && left > 0) { left -= 1; return wait(RETRY_MS).then(attempt); }
