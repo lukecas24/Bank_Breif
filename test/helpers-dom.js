@@ -66,7 +66,10 @@ export function makeWindow({ fetch, hash = '' } = {}) {
   const document = makeDom();
   const store = new Map();
   const win = {
-    console, document, Intl, URLSearchParams, setTimeout, clearTimeout,
+    console, document, Intl, URLSearchParams, clearTimeout,
+    // Page timers (toast auto-hide: 3.5 s / 6 s) are unref'd so a finished test file
+    // exits at once instead of idling until the last toast would have faded.
+    setTimeout: (fn, ms, ...a) => { const t = setTimeout(fn, ms, ...a); t.unref?.(); return t; },
     innerWidth: 1200, innerHeight: 800,
     localStorage: { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) },
     location: { hash, pathname: '/', search: '', assigned: null, assign(u) { this.assigned = u; } },
