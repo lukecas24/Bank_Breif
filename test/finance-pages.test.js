@@ -581,3 +581,14 @@ test('settings: an error item shows a "Sync error" pill with its code; ITEM_* co
   assert.equal(pill(cards[2]).textContent, 'OK');
   assert.ok(!relogin(cards[2]));
 });
+
+test('errText: the link rejection reason wins over remaining (which the server always sends)', async () => {
+  const b = await ready();
+  const t = b.FD.finance.util.errText;
+  const e = (reason, remaining) => ({ status: 422, reason, remaining, message: 'link rejected' });
+  assert.equal(t(e('charge_not_found', 0)), 'That charge is no longer there — refresh.');
+  assert.equal(t(e('not_a_charge', 0)), "That row can't be linked: it is not a charge.");
+  assert.match(t(e('too_much', 12.5)), /^Only \$12\.50 left on that charge$/);
+  assert.match(t(e(null, 3)), /^Only \$3\.00 left on that charge$/);
+  assert.equal(t(e('not_a_deposit', null)), 'Only money in can be sorted or named.');
+});

@@ -234,16 +234,18 @@
     }, text);
   }
 
-  /* Error text for a failed decision. A 422 with `remaining` is the link rule. */
+  /* Error text for a failed decision. The server sends `remaining` with every
+     link rejection, so the reason is checked first; `remaining` is only the
+     message for too_much (or an old body with no reason). */
   function errText(e) {
     var ui = FD.ui;
     if (!e) return 'Something went wrong.';
     if (e.status === 422) {
-      if (e.reason === 'too_much' || (e.remaining != null && e.reason !== 'not_a_deposit')) return 'Only ' + ui.money(e.remaining || 0) + ' left on that charge';
-      if (e.reason === 'not_a_charge') return 'That transaction is not a charge that can be linked.';
+      if (e.reason === 'charge_not_found') return 'That charge is no longer there — refresh.';
+      if (e.reason === 'not_a_charge') return "That row can't be linked: it is not a charge.";
       if (e.reason === 'not_to_sort') return 'That deposit has already been sorted.';
       if (e.reason === 'not_a_deposit') return 'Only money in can be sorted or named.';
-      if (e.reason === 'charge_not_found') return 'That charge is no longer here.';
+      if (e.reason === 'too_much' || (!e.reason && e.remaining != null)) return 'Only ' + ui.money(e.remaining || 0) + ' left on that charge';
       return e.message || 'The server refused that change.';
     }
     if (e.status === 404) return 'That transaction is no longer here.';
