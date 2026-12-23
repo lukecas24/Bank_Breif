@@ -18,3 +18,173 @@
 @media (max-width: 760px) {
   .fin-grid--2 { grid-template-columns: 1fr; }
 }
+
+/* ============================================================ Task 13 pages
+   Tokens only (styles.css); no raw colour values. Category colours arrive
+   as --c set from config hex via safeColor(). */
+
+.fin-page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.card-tools { display: flex; justify-content: flex-end; margin: -6px 0 12px; }
+.fin-chart { min-width: 0; }
+
+/* A clickable figure: looks like the number, behaves like a button. */
+.fig-btn {
+  font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px;
+  border-radius: 6px; cursor: pointer; font-variant-numeric: tabular-nums; text-align: inherit;
+}
+.fig-btn:hover { background: var(--hover); }
+.fig-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.fig-row { display: flex; width: 100%; justify-content: space-between; gap: 12px; padding: 8px; margin: 0; }
+.fig-row-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fig-row-value { font-weight: 600; }
+.fig-row-value.income { color: var(--income); }
+
+/* This month vs last month */
+.vs-table th[scope="row"] { font-weight: 500; text-align: left; white-space: nowrap; }
+.vs-table tr.is-total th, .vs-table tr.is-total td { font-weight: 700; }
+.delta-up { color: var(--spending); }
+.delta-down { color: var(--income); }
+.delta-flat { color: var(--muted); }
+
+/* Merchants on the design's .bar-track/.bar-fill */
+.merchant-list { gap: 2px; }
+.merchant-row { width: 100%; font: inherit; color: inherit; background: none; border: 0; text-align: left; }
+.merchant-row:hover { background: var(--hover); }
+.merchant-row .bar-name { display: grid; }
+.merchant-visits { font-size: 12px; color: var(--muted); }
+
+/* Subscriptions strip */
+.sub-strip { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.sub-card {
+  display: grid; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-control); padding: 12px 14px;
+}
+.sub-card:hover { background: var(--hover); }
+.sub-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sub-cost { font-size: 18px; font-weight: 700; color: var(--spending); font-variant-numeric: tabular-nums; }
+.sub-next { font-size: 12px; color: var(--muted); }
+.sub-total { border-style: dashed; }
+
+/* Balances and the goal */
+.balance-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.balance-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.balance-row:last-child { border-bottom: 0; }
+.balance-main { display: grid; gap: 2px; min-width: 0; }
+.balance-name { font-weight: 600; }
+.balance-value { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.balance-value.is-owed { color: var(--spending); }
+.goal { display: grid; gap: 10px; }
+.goal-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.goal-name { font-weight: 600; overflow-wrap: anywhere; }
+.goal-saved { font-size: 22px; font-weight: 800; color: var(--income); }
+.goal-empty { display: grid; gap: 12px; justify-items: start; }
+
+/* Ledger */
+.ledger-tools { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; align-items: center; }
+.ledger-tools input[type="search"] { flex: 1 1 220px; }
+.ledger-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; }
+.cell-merchant { min-width: 180px; }
+.cell-merchant > span { display: block; }
+.merchant-name { font-weight: 500; }
+.merchant-raw, .row-reason { font-size: 12px; color: var(--muted); }
+.cell-merchant > .row-reason { display: none; }
+.ledger tbody tr:hover .cell-merchant > .row-reason,
+.ledger tbody tr:focus-within .cell-merchant > .row-reason { display: block; }
+.cell-category { white-space: nowrap; }
+.cell-category .cat-dot { margin-right: 6px; vertical-align: middle; }
+.cat-select { padding: 4px 8px; font-size: 13px; }
+.income-source { display: block; margin-bottom: 2px; }
+.amount-in { color: var(--income); }
+.amount-out { color: var(--text); }
+.cell-net { color: var(--muted); }
+.cell-action { width: 44px; text-align: right; }
+.ledger-empty td { text-align: center; color: var(--muted); padding: 40px; }
+.kind-income { color: var(--income); }
+.kind-spending, .kind-refund { color: var(--spending); }
+.kind-to_sort { color: var(--brand); border-color: var(--brand); }
+.kind-excluded, .kind-ignored, .kind-pending_dup { color: var(--muted); }
+.pending-chip {
+  display: inline-block !important; font-size: 11px; font-weight: 600; color: var(--muted);
+  border: 1px dashed var(--border); border-radius: 999px; padding: 1px 8px; margin-top: 4px;
+}
+.inline-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; }
+.inline-form input[type="text"] { width: 160px; }
+.check { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+.btn-sm { font-size: 12px; padding: 4px 10px; }
+
+.x-btn {
+  appearance: none; background: transparent; border: 1px solid transparent; color: var(--muted);
+  width: 26px; height: 26px; line-height: 1; border-radius: var(--radius-control); cursor: pointer; font-size: 13px;
+}
+.ledger tbody tr:hover .x-btn { border-color: var(--border); color: var(--text); }
+.x-btn:hover { background: var(--hover); color: var(--text); }
+.x-btn[aria-pressed="true"] { color: var(--brand); border-color: var(--border); }
+
+/* Excluded rows keep their place, grey out, strike through. */
+.ledger tbody tr.is-off td { color: var(--muted); }
+.ledger tbody tr.is-off .merchant-name,
+.ledger tbody tr.is-off .cell-amount,
+.ledger tbody tr.is-off .marker-chip { text-decoration: line-through; text-decoration-thickness: 1px; }
+.ledger tbody tr.is-off .cat-dot { opacity: .35; }
+
+/* Transfers and card payments: an inline marker, clearly not a purchase. */
+.row-marker { background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 7%, transparent), transparent 70%); }
+.row-marker:hover { background: linear-gradient(90deg, color-mix(in srgb, var(--brand) 12%, transparent), transparent 70%); }
+.marker-chip {
+  display: inline-block !important; font-size: 12.5px; font-weight: 500; color: var(--brand);
+  border: 1px dashed color-mix(in srgb, var(--brand) 50%, transparent); border-radius: 100px;
+  padding: 3px 11px; font-variant-numeric: tabular-nums; margin-right: 12px;
+}
+.marker-desc { display: inline !important; font-size: 12px; color: var(--muted); }
+
+/* To sort */
+.sort-list { display: grid; gap: 14px; }
+.sort-card { display: grid; gap: 12px; }
+.sort-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.sort-who { display: grid; gap: 4px; min-width: 0; }
+.sort-person { font-weight: 700; overflow-wrap: anywhere; }
+.sort-memo { color: var(--muted); font-style: italic; overflow-wrap: anywhere; }
+.sort-amount { font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sort-suggest { margin: 0; }
+.sort-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sort-income { display: inline-flex; gap: 6px; }
+.sort-income input { width: 170px; }
+.sort-alert {
+  margin: 0; padding: 8px 12px; border-radius: var(--radius-control);
+  border: 1px solid var(--spending); color: var(--text); background: color-mix(in srgb, var(--spending) 12%, transparent);
+}
+.pick-panel { display: grid; gap: 8px; }
+.pick-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 320px; overflow: auto; }
+.pick-row {
+  width: 100%; display: grid; gap: 2px; text-align: left; font: inherit; color: inherit; cursor: pointer;
+  background: none; border: 1px solid transparent; border-radius: 8px; padding: 8px 10px;
+}
+.pick-row:hover { background: var(--hover); border-color: var(--border); }
+.csv-pair { display: grid; gap: 14px; grid-template-columns: 1fr 1fr; }
+.csv-side { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-control); min-width: 0; }
+
+/* CSV dialog */
+.csv-dialog { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow: auto; }
+.csv-dialog-head { display: flex; justify-content: space-between; align-items: center; }
+.drop-area {
+  display: grid; gap: 4px; place-items: center; padding: 28px 16px; font: inherit; color: inherit; cursor: pointer;
+  background: var(--bg); border: 1.5px dashed var(--border); border-radius: var(--radius-card);
+}
+.drop-area:hover, .drop-area.is-over { border-color: var(--brand); background: var(--hover); }
+.drop-title { font-weight: 600; }
+.drop-sub { color: var(--muted); font-size: 13px; }
+.csv-report { display: grid; gap: 10px; }
+.csv-report-file { display: grid; gap: 4px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-control); }
+.csv-report-file p { margin: 0; }
+.csv-report-file.is-error { border-color: var(--spending); }
+.csv-present ul { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); max-height: 180px; overflow: auto; }
+
+/* §9.5 migration banner */
+.banner { display: grid; gap: 8px; border-color: var(--brand); }
+.banner p { margin: 0; }
+.banner-list { margin: 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
+
+@media (max-width: 760px) {
+  .csv-pair { grid-template-columns: 1fr; }
+  .sort-head { flex-direction: column; }
+}

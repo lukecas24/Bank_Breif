@@ -31,6 +31,17 @@
 
   function rerender() { FD.router.render(); }
 
+  /* A form with unsaved edits. app.js skips background re-renders of this
+     page while it is set, so a reload never wipes half-typed input. */
+  var dirty = false;
+  function watch(inputs) {
+    inputs.forEach(function (i) {
+      i.addEventListener('input', function () { dirty = true; });
+      i.addEventListener('change', function () { dirty = true; });
+    });
+  }
+  function saved() { dirty = false; return FD.app.reload(); }
+
   function busy(btn, on) { if (btn) { btn.disabled = on; btn.classList.toggle('is-busy', on); } }
 
   function section(title, children, id) {
@@ -152,6 +163,7 @@
     var save = el('button', { type: 'submit', class: 'btn-primary' }, goal ? 'Save goal' : 'Set goal');
     var remove = goal ? el('button', { type: 'button', class: 'btn btn-quiet' }, 'Remove goal') : null;
 
+    watch([name, target]);
     var form = el('form', { class: 'settings-form' }, [
       el('label', { class: 'field' }, [el('span', { class: 'label' }, 'Name'), name]),
       el('label', { class: 'field' }, [el('span', { class: 'label' }, 'Target ($)'), target]),
@@ -164,7 +176,7 @@
       if (!name.value.trim() || !(t > 0)) { ui.toast('Give the goal a name and a target above $0.', 'error'); return; }
       busy(save, true);
       api.post('/api/decide', { type: 'goal', goal: { name: name.value.trim(), target: t } })
-        .then(function () { ui.toast('Goal saved.'); return FD.app.reload(); })
+        .then(function () { ui.toast('Goal saved.'); return saved(); })
         .catch(fail).then(function () { busy(save, false); rerender(); });
     });
     if (remove) remove.addEventListener('click', function () {
@@ -188,6 +200,7 @@
     var max = el('input', { type: 'number', step: '0.01', value: s.amountMax == null ? '' : String(s.amountMax), placeholder: 'max', 'aria-label': 'Highest amount' });
     var save = el('button', { type: 'submit', class: 'btn' }, 'Save');
     var del = el('button', { type: 'button', class: 'btn btn-quiet' }, 'Delete');
+    watch([name, min, max]);
     var form = el('form', { class: 'settings-row source-row' }, [
       el('span', { class: 'settings-row-main' }, [name, s.payerKey ? el('span', { class: 'settings-row-sub' }, 'Matches “' + s.payerKey + '”') : null]),
       el('span', { class: 'source-band' }, [min, el('span', { class: 'settings-row-sub' }, 'to'), max]),
@@ -202,7 +215,7 @@
       }
       busy(save, true);
       api.post('/api/decide', { type: 'incomeSource', id: s.id, name: name.value.trim(), amountMin: lo, amountMax: hi })
-        .then(function () { ui.toast('Income source saved.'); return FD.app.reload(); })
+        .then(function () { ui.toast('Income source saved.'); return saved(); })
         .catch(fail).then(function () { busy(save, false); rerender(); });
     });
     del.addEventListener('click', function () {
@@ -259,12 +272,15 @@
     host.appendChild(section('Account', btn, 'settings-signout'));
   }
 
+  FD.settings = { isDirty: function () { return dirty; } };
+
   FD.router.register({
     id: 'settings',
     label: 'Settings',
     tabs: null,
     nav: false,
     render: function (host, ctx) {
+      dirty = false;              // a fresh render shows the server's values
       var grid = el('div', { class: 'settings-grid' });
       host.appendChild(el('h1', { class: 'page-title' }, 'Settings'));
       host.appendChild(grid);

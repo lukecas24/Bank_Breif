@@ -14,7 +14,7 @@
 </head>
 <body>
 
-<a class="skip-link" href="#main">Skip to content</a>
+<a class="skip-link" id="skip-link" href="#main">Skip to content</a>
 
 <header class="topbar">
   <a class="brand" href="#/finance/dashboard">
@@ -45,7 +45,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<!-- Rules + CSV parser (the CSV upload dialog in Task 13 parses in the browser) -->
+<!-- Rules + CSV parser (the CSV upload dialog parses in the browser) -->
 <script src="/js/config.js"></script>
 <script src="/js/csv.js"></script>
 <script src="/js/parse.js"></script>
@@ -57,7 +57,12 @@
 <script src="/js/ui/charts.js"></script>
 <script src="/js/ui/drawer.js"></script>
 <script src="/js/plaid-link.js"></script>
-<!-- Sections. Task 13: add js/finance/*.js here, before js/app.js. -->
+<!-- Sections: Finance (Dashboard · Ledger · To sort), Health, Settings -->
+<script src="/js/finance/dashboard.js"></script>
+<script src="/js/finance/ledger.js"></script>
+<script src="/js/finance/to-sort.js"></script>
+<script src="/js/finance/csv-upload.js"></script>
+<script src="/js/finance/section.js"></script>
 <script src="/js/health.js"></script>
 <script src="/js/settings.js"></script>
 <script src="/js/app.js"></script>

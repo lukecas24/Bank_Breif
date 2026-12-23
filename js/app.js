@@ -1,26 +1,31 @@
 /* ===========================================================================
-   app.js — the shell: top bar, data loading, sync status, router start.
+   app.js — boot, data load, the stale-sync check and the top bar.
 
    State lives in memory only (never localStorage/sessionStorage):
-     FD.app.state = { month, data, error, sync }
-   data is the GET /api/data?month= response; pages read it through ctx.
+     FD.app.state = { month, data, error, sync, syncing }
+   data is the GET /api/data?month= body; pages read it through ctx.
+
+   Boot (Task 13):
+     1. GET /api/sync. If stale: show "Syncing…", POST /api/sync; a 409
+        (a sync already running) is retried every 5 s, at most 3 times.
+     2. GET /api/data?month=
+     3. Render.
+   runSync() is the only sync path: boot uses it quietly with retries, the
+   Refresh button uses it once. A sync never starts while one is running.
 
    Page context passed to every render(el, ctx):
-     { data, error, month, months, setMonth(m), reload(), route,
+     { data, error, month, months, setMonth(m), reload(), route, syncing,
        api, ui, drawer, charts, config }
-
-   Finance mount points (Task 13): register the real section before this
-   script runs, e.g. in js/finance/*.js,
-     FD.router.register({ id: 'finance', label: 'Finance', tabs: [
-       { id: 'dashboard', ... }, { id: 'ledger', ... }, { id: 'to-sort', ... } ] })
-   or set FD.finance.pages[tabId] = render(el, ctx). The placeholder below
-   only registers when no finance section exists yet.
+   Pages (js/finance/*.js, js/settings.js, js/health.js) register with
+   FD.router before this script runs.
    =========================================================================== */
 (function (global) {
   'use strict';
 
   var FD = global.FD, ui = FD.ui, el = ui.el, api = FD.api, router = FD.router;
   var doc = global.document;
+
+  var RETRY_MS = 5000, RETRIES = 3;
 
   var LA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' });
 
@@ -33,11 +38,12 @@
     return y + '-' + (mo < 9 ? '0' : '') + (mo + 1);
   }
 
-  var state = { month: thisMonth(), data: null, error: null, sync: null, loading: null, syncing: false };
+  var state = { month: thisMonth(), data: null, error: null, sync: null, syncing: false };
 
   function months() {
     var out = [], cur = thisMonth();
     for (var i = 0; i < 24; i++) out.push(addMonths(cur, -i));
+    if (out.indexOf(state.month) === -1) out.unshift(state.month);
     return out;
   }
 
@@ -46,11 +52,13 @@
     return d ? (d.toSort || []).length + (d.csvReview || []).length : 0;
   }
 
+  function wait(ms) { return new Promise(function (r) { global.setTimeout(r, ms); }); }
+
   /* ------------------------------------------------------------- loading */
 
   function loadData() {
     var month = state.month;
-    var p = api.get('/api/data?month=' + encodeURIComponent(month)).then(function (d) {
+    return api.get('/api/data?month=' + encodeURIComponent(month)).then(function (d) {
       if (month !== state.month) return;     // a newer month was picked meanwhile
       state.data = d;
       state.error = null;
@@ -59,14 +67,13 @@
       state.error = e;
       ui.toast('Could not load data: ' + (e.message || e.status), 'error');
     });
-    state.loading = p;
-    return p;
   }
 
   function loadSync() {
     return api.get('/api/sync').then(function (s) { state.sync = s; }, function () { state.sync = null; });
   }
 
+  /* Re-fetch everything and re-render every page from the fresh body (R7). */
   function reload() {
     return Promise.all([loadData(), loadSync()]).then(render);
   }
@@ -79,19 +86,33 @@
     return loadData().then(render);
   }
 
-  function refresh(quiet) {
-    if (state.syncing) return Promise.resolve();
+  /* The one sync path. opts.retries: how many times a 409 is retried
+     (every RETRY_MS). opts.quiet: no success or 409 toast. Resolves to
+     true when a sync ran. */
+  function runSync(opts) {
+    opts = opts || {};
+    if (state.syncing) return Promise.resolve(false);
     state.syncing = true;
-    renderSync();
-    return api.post('/api/sync').then(function () {
-      if (quiet !== true) ui.toast('Synced.');
-    }, function (e) {
-      if (quiet === true && e.status === 409) return;
-      ui.toast(e.status === 409 ? 'A sync is already running.' : 'Sync failed: ' + (e.message || e.status), 'error');
-    }).then(function () {
-      state.syncing = false;
-      return reload();
-    });
+    render();
+    var left = opts.retries || 0;
+    function attempt() {
+      return api.post('/api/sync').then(function () {
+        if (!opts.quiet) ui.toast('Synced.');
+        return true;
+      }, function (e) {
+        if (e.status === 409 && left > 0) { left -= 1; return wait(RETRY_MS).then(attempt); }
+        if (e.status === 409) { if (!opts.quiet) ui.toast('A sync is already running.', 'error'); return false; }
+        ui.toast('Sync failed: ' + (e.message || e.status), 'error');
+        return false;
+      });
+    }
+    return attempt().then(function (ran) { state.syncing = false; return ran; });
+  }
+
+  /* Refresh button: one sync, then reload. */
+  function refresh() {
+    if (state.syncing) return Promise.resolve();
+    return runSync({ retries: 0 }).then(reload);
   }
 
   /* ------------------------------------------------------------- top bar */
@@ -105,7 +126,7 @@
       : s && s.sources && s.sources.some(function (x) { return x.running; }) ? 'Syncing…'
       : s && s.lastSyncAt ? 'Synced ' + ui.ago(s.lastSyncAt) : 'Not synced yet';
     var btn = el('button', { type: 'button', class: 'link-btn', disabled: state.syncing, onclick: function () { refresh(); } }, 'Refresh');
-    host.appendChild(el('span', { class: 'sync-text' + (s && s.stale ? ' is-stale' : '') }, text));
+    host.appendChild(el('span', { class: 'sync-text' + (s && s.stale && !state.syncing ? ' is-stale' : '') }, text));
     host.appendChild(el('span', { class: 'sync-sep', 'aria-hidden': 'true' }, ' · '));
     host.appendChild(btn);
   }
@@ -138,49 +159,44 @@
   function ctx(route) {
     return {
       data: state.data, error: state.error, month: state.month, months: months(),
-      setMonth: setMonth, reload: reload, route: route,
+      setMonth: setMonth, reload: reload, route: route, syncing: state.syncing,
       api: api, ui: ui, drawer: ui.drawer, charts: ui.charts, config: FD.CONFIG
     };
   }
 
+  /* A background reload must not wipe a half-typed Settings form: while
+     Settings has a dirty form or a focused field, only the top bar updates.
+     Settings re-renders itself after its own writes. */
+  function settingsBusy() {
+    if (router.current().section !== 'settings') return false;
+    if (FD.settings && typeof FD.settings.isDirty === 'function' && FD.settings.isDirty()) return true;
+    var a = doc.activeElement, main = doc.getElementById('main');
+    if (!a || !/^(INPUT|SELECT|TEXTAREA)$/.test(String(a.tagName || ''))) return false;
+    for (var n = a; n; n = n.parentNode) if (n === main) return true;
+    return false;
+  }
+
   function render() {
-    router.render();
+    if (!settingsBusy()) router.render();
     renderSync();
     renderBadge();
   }
 
-  /* ----------------------------------------------- finance placeholder */
+  /* ----------------------------------------------------------------- boot */
 
-  FD.finance = FD.finance || {};
-  FD.finance.pages = FD.finance.pages || {};
-
-  function placeholder(tabId, label) {
-    return function (el2, c) {
-      var page = FD.finance.pages[tabId];
-      if (typeof page === 'function') return page(el2, c);
-      if (!c.data) {
-        el2.appendChild(ui.components.emptyState(c.error ? 'Could not load data.' : 'Loading…'));
-        return;
-      }
-      el2.appendChild(ui.components.card(label, ui.components.emptyState(label + ' is built in the next step.')));
-    };
-  }
-
-  if (!router.get('finance')) {
-    router.register({
-      id: 'finance',
-      label: 'Finance',
-      tabs: [
-        { id: 'dashboard', label: 'Dashboard', render: placeholder('dashboard', 'Dashboard') },
-        { id: 'ledger', label: 'Ledger', render: placeholder('ledger', 'Ledger') },
-        { id: 'to-sort', label: 'To sort', render: placeholder('to-sort', 'To sort'), badge: toSortCount }
-      ]
+  /* The skip link focuses #main itself; a "#main" hash would be read as a route. */
+  function wireSkipLink() {
+    var skip = doc.getElementById('skip-link');
+    var main = doc.getElementById('main');
+    if (!skip || !main) return;
+    skip.addEventListener('click', function (e) {
+      if (e && e.preventDefault) e.preventDefault();
+      main.focus();
     });
   }
 
-  /* ----------------------------------------------------------------- boot */
-
   function boot() {
+    wireSkipLink();
     router.onRoute(renderGear);
     router.start({
       nav: doc.getElementById('nav-sections'),
@@ -190,14 +206,17 @@
       subnavExtra: subnavExtra
     });
     ui.theme.onChange(function () { ui.charts.hideTip(); router.render(); });
-    reload().then(function () {
+    renderSync();
+    return loadSync().then(function () {
       var s = state.sync;
-      var running = s && s.sources && s.sources.some(function (x) { return x.running; });
-      if (s && s.stale && !running) return refresh(true);   // stale after 4h: sync once on open
-    });
+      return s && s.stale ? runSync({ quiet: true, retries: RETRIES }) : false;
+    }).then(function (ran) {
+      return Promise.all([loadData(), ran ? loadSync() : null]);
+    }).then(render);
   }
 
-  FD.app = { state: state, reload: reload, setMonth: setMonth, refresh: refresh, render: render, toSortCount: toSortCount };
+  FD.app = { state: state, reload: reload, setMonth: setMonth, refresh: refresh, runSync: runSync, render: render, toSortCount: toSortCount, RETRY_MS: RETRY_MS, RETRIES: RETRIES };
 
-  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', boot); else boot();
+  if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', function () { FD.app.booted = boot(); });
+  else FD.app.booted = boot();
 })(window);
