@@ -1,8 +1,9 @@
 import { json, requireSession, requireMutation, readJson } from '../lib/http.js';
 import { log } from '../lib/log.js';
+// Same lock as sync; its TTL is kept >= the function maxDuration in vercel.json.
+import { LOCK_TTL_MS } from '../lib/sources/run.js';
 
 const LOCK_KEY = 'sync:plaid';
-const LOCK_TTL_MS = 2 * 60 * 1000;
 
 const errCode = (err) => err?.body?.error_code ?? err?.response?.data?.error_code ?? null;
 

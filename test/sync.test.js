@@ -391,3 +391,19 @@ test('references moved only for pending ids that have references', async () => {
   assert.deepEqual(repo.calls.filter((c) => c[0] === 'moveTxReferences').map((c) => c.slice(1)), [['p1', 'p2']]);
   assert.deepEqual(repo.calls.find((c) => c[0] === 'deleteTransactions')[1].sort(), ['p1', 'q1']);
 });
+
+test('vercel.json pins maxDuration 60 for every api function (cron included); lock TTL >= maxDuration', async () => {
+  const { readFileSync, readdirSync } = await import('node:fs');
+  const { matchesGlob, join } = await import('node:path');
+  const { LOCK_TTL_MS } = await import('../lib/sources/run.js');
+  const v = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
+  assert.deepEqual(v.functions, { 'api/**/*.js': { maxDuration: 60 } });
+  const files = [];
+  const walk = (d) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.js')) files.push(p); } };
+  walk('api');
+  assert.ok(files.includes(join('api', 'cron', 'sync.js')) && files.includes(join('api', 'sync.js')));
+  for (const f of files) assert.ok(matchesGlob(f, 'api/**/*.js'), f);
+  // A lock must never expire while the function that holds it can still be running.
+  assert.equal(LOCK_TTL_MS, 120000);
+  assert.ok(LOCK_TTL_MS >= v.functions['api/**/*.js'].maxDuration * 1000);
+});
