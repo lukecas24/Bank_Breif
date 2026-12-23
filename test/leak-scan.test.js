@@ -84,3 +84,43 @@ test('short placeholder access-sandbox-abc does not hit', async () => {
     assert.match(r.stdout, /pattern #7 \(plaid-access-token\): 0/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
+
+test('--root that is not a git repo -> exit 2, "RESULT: scan failed", no content', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'leakscan-nogit-'));
+  try {
+    await writeFile(join(dir, 'fake.env'), `PLAID_SECRET="${FAKE_SECRET}"\n`);
+    const r = run(dir);
+    assert.equal(r.status, 2);
+    assert.equal(r.stdout.trim(), 'RESULT: scan failed');
+    assert.ok(!/clean/.test(r.stdout + r.stderr));
+    assert.ok(!(r.stdout + r.stderr).includes(FAKE_SECRET));
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('git log failing part-way (missing object) -> exit 2, never "clean"', async () => {
+  const dir = await repo({ 'a.js': 'x\n' });
+  try {
+    // Remove the blob for a.js: ls-files still works (index), git log -p fails.
+    const blob = execFileSync('git', ['rev-parse', 'HEAD:a.js'], { cwd: dir }).toString().trim();
+    await rm(join(dir, '.git', 'objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+    const r = run(dir);
+    assert.equal(r.status, 2, r.stdout);
+    assert.equal(r.stdout.trim(), 'RESULT: scan failed');
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('parseEnv: quotes, export, CRLF and trailing comments', async () => {
+  const { parseEnv } = await import('../scripts/leak-scan.js');
+  const env = parseEnv([
+    'A="v" # comment',
+    "B='single' # c",
+    'export C=plain',
+    'D=bare # note',
+    'E="has # inside"',
+    'F="no comment"',
+    '# whole-line comment',
+    'G=x#notacomment',
+    'H= spaced ',
+  ].join('\r\n'));
+  assert.deepEqual(env, { A: 'v', B: 'single', C: 'plain', D: 'bare', E: 'has # inside', F: 'no comment', G: 'x#notacomment', H: 'spaced' });
+});
