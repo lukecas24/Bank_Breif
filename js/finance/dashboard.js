@@ -49,7 +49,7 @@
     return String(r.merchantName || r.name || r.counterpartyName || 'Unknown');
   }
 
-  /* rowsFor(fig, rowsById, { accounts, signed }) → drawer rows, newest first.
+  /* rowsFor(fig, rowsById, { accounts, signed, actionFor }) → drawer rows, newest first.
      signed: the savings goal's view, where income counts up and spending
      (and refunds) count down, matching goal.saved (ruling R13). Ids that no
      longer resolve are left out, so the drawer's mismatch alert shows. */
@@ -69,6 +69,10 @@
         reason: r.reason ? String(r.reason) + (r.pending ? ' · pending' : '') : (r.pending ? 'pending' : ''),
         kind: r.kind
       });
+      if (typeof opts.actionFor === 'function') {
+        var a = opts.actionFor(r);
+        if (a) out[out.length - 1].action = a;
+      }
     });
     out.sort(function (a, b) {
       return a.date < b.date ? 1 : a.date > b.date ? -1 : (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
@@ -106,16 +110,120 @@
     return list.map(String);
   }
 
+  /* One undo per drawer row (spec §7, R22), from Luke's own decisions on
+     the row. A userCategory has no undo: decide category only accepts a
+     category key, so it cannot clear one. Fee lines are derived. */
+  function undoFor(r) {
+    if (!r || String(r.id).slice(0, 4) === 'fee:') return null;
+    if (r.excluded || r.kind === 'excluded') return { label: 'Include again', body: { type: 'exclude', txId: r.id, excluded: false }, ok: 'Included again.' };
+    if (r.sortState === 'income' || r.sortState === 'ignored' || r.sortState === 'linked') {
+      return { label: 'Back to To sort', body: { type: 'sort', txId: r.id, action: 'undo' }, ok: 'Moved back to To sort.' };
+    }
+    return null;
+  }
+
+  /* Where a Fig lives in the dashboard body, so the drawer can re-find it
+     in a fresh body after an undo. Array items are matched by their key
+     field (category, month, merchant, …), never by position. */
+  var ARRAY_KEYS = ['category', 'month', 'weekStart', 'merchant', 'name', 'streamId', 'accountId'];
+  function segFor(x, i) {
+    if (x && typeof x === 'object') {
+      for (var j = 0; j < ARRAY_KEYS.length; j++) {
+        var v = x[ARRAY_KEYS[j]];
+        if (v != null && typeof v !== 'object') return { k: ARRAY_KEYS[j], v: v };
+      }
+    }
+    return { i: i };
+  }
+  function pathTo(root, target) {
+    if (!target) return null;
+    function walk(node, path) {
+      if (node === target) return path;
+      if (!node || typeof node !== 'object') return null;
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) { var r = walk(node[i], path.concat([segFor(node[i], i)])); if (r) return r; }
+        return null;
+      }
+      for (var k in node) {
+        if (!Object.prototype.hasOwnProperty.call(node, k)) continue;
+        if (k === 'txIds' && node[k] !== target) continue;
+        var found = walk(node[k], path.concat([k]));
+        if (found) return found;
+      }
+      return null;
+    }
+    return walk(root, []);
+  }
+  function resolvePath(root, path) {
+    var node = root;
+    for (var i = 0; i < path.length && node != null; i++) {
+      var seg = path[i];
+      if (typeof seg === 'string') node = node[seg];
+      else if (seg.k) node = Array.isArray(node) ? node.filter(function (x) { return x && x[seg.k] === seg.v; })[0] : undefined;
+      else node = Array.isArray(node) ? node[seg.i] : undefined;
+    }
+    return node;
+  }
+
+  var drawerSpec = null;
+
+  function show(data, spec, f) {
+    var ix = indexes(data);
+    var noTotal = spec.opts.noTotal || !f || f.total == null;
+    return FD.ui.drawer.open({
+      title: spec.title,
+      total: noTotal ? null : f.total,
+      rows: rowsFor(f, ix.rows, { accounts: ix.accounts, signed: !!spec.opts.signed, actionFor: drawerAction })
+    });
+  }
+
+  function drawerAction(r) {
+    var u = undoFor(r);
+    if (!u) return null;
+    return {
+      label: u.label,
+      run: function () {
+        return decide(u.body, u.ok).then(refreshDrawer, function (e) {
+          FD.ui.toast(errText(e), 'error');
+          throw e;
+        });
+      }
+    };
+  }
+
+  /* After an undo (and its re-fetch, R7), re-open the same drawer from the fresh body. */
+  function refreshDrawer() {
+    var spec = drawerSpec;
+    var data = FD.app && FD.app.state && FD.app.state.data;
+    if (!spec || !data || !(FD.ui.drawer.isOpen && FD.ui.drawer.isOpen())) return;
+    var f;
+    if (spec.tx) f = { total: null, txIds: [spec.tx] };
+    else if (spec.path) {
+      f = resolvePath(data.dashboard, spec.path);
+      if (!f || !Array.isArray(f.txIds)) f = { total: 0, txIds: [] };
+    } else if (spec.arrPath) {
+      var arr = resolvePath(data.dashboard, spec.arrPath);
+      f = { total: null, txIds: Array.isArray(arr) ? arr : [] };
+    } else f = { total: spec.fig ? spec.fig.total : null, txIds: spec.fig ? spec.fig.txIds : [] };
+    show(data, spec, f);
+  }
+
   /* Open the drawer for a Fig. opts.noTotal: the list has no single figure
      (subscriptions); opts.signed: the savings goal. */
   function openFig(data, title, fig, opts) {
     opts = opts || {};
-    var ix = indexes(data);
-    return FD.ui.drawer.open({
-      title: title,
-      total: opts.noTotal || !fig || fig.total == null ? null : fig.total,
-      rows: rowsFor(fig, ix.rows, { accounts: ix.accounts, signed: !!opts.signed })
-    });
+    var d = data && data.dashboard;
+    var spec = { title: title, opts: opts, fig: fig, path: pathTo(d, fig), arrPath: null };
+    if (!spec.path && fig && Array.isArray(fig.txIds) && fig.txIds.length) spec.arrPath = pathTo(d, fig.txIds);
+    drawerSpec = spec;
+    return show(data, spec, fig);
+  }
+
+  /* One transaction's drawer (opened from the Ledger), with its undo. */
+  function openTx(data, id, title) {
+    var spec = { title: title || 'Transaction', opts: { noTotal: true }, tx: id };
+    drawerSpec = spec;
+    return show(data, spec, { total: null, txIds: [id] });
   }
 
   /* A clickable figure. Marked data-fig so tests can click every one. */
@@ -176,7 +284,7 @@
     cents: cents, indexRows: indexRows, indexAccounts: indexAccounts, indexes: indexes,
     accountLabel: accountLabel, merchantOf: merchantOf, categoryLabel: categoryLabel,
     categoryColor: categoryColor, themeColor: themeColor, categories: categories,
-    openFig: openFig, figButton: figButton, errText: errText, decide: decide,
+    openFig: openFig, openTx: openTx, undoFor: undoFor, refreshDrawer: refreshDrawer, figButton: figButton, errText: errText, decide: decide,
     stateMessage: stateMessage, segmented: segmented
   };
 

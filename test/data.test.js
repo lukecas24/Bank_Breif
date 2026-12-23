@@ -48,6 +48,19 @@ test('data: no secrets, explicit picks, links, suggestions, dangling csv refs', 
   assert.equal(b.lastSyncAt, '2026-12-20T00:00:00Z');
 });
 
+test('data: rows carry Luke\'s decisions as explicit picks (R22)', async () => {
+  const decisions = new Map([['c1', { txId: 'c1', excluded: true, userCategory: 'travel', sortState: null, secret: 'x' }], ['v2', { txId: 'v2', sortState: 'ignored' }]]);
+  const b = JSON.parse((await run(repo({ getDecisions: async () => decisions }), req('/api/data?month=2026-12'))).body);
+  const c1 = b.rows.find((x) => x.id === 'c1');
+  assert.deepEqual(Object.keys(c1).sort(), ['accountId', 'amount', 'category', 'counterpartyName', 'date', 'excluded', 'id', 'incomeSourceName', 'kind',
+    'linkedTo', 'memo', 'merchantName', 'name', 'net', 'pairId', 'pending', 'reason', 'reimbursedBy', 'sortState', 'userCategory']);
+  assert.equal(c1.excluded, true);
+  assert.equal(c1.userCategory, 'travel');
+  assert.equal(c1.sortState, null);
+  assert.equal(b.rows.find((x) => x.id === 'v2').sortState, 'ignored');
+  assert.deepEqual([b.rows.find((x) => x.id === 'v1').excluded, b.rows.find((x) => x.id === 'v1').userCategory], [false, null]);
+});
+
 test('data: defaults to the current LA month; empty data is fine', async () => {
   const empty = repo({ getTransactions: async () => [], getAccounts: async () => [], getReimbursements: async () => [], getItems: async () => [], getCsvReview: async () => [] });
   const b = JSON.parse((await run(empty, req('/api/data'), { now: () => Date.parse('2026-12-01T03:00:00Z') })).body);

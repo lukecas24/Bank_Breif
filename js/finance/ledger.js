@@ -4,7 +4,9 @@
    Per row: kind badge, pending marker, the rule `reason` on hover, a
    category select for spending/refund rows (decide category), ✕/↺
    (decide exclude), "Name this income" on income rows (decide incomeName),
-   and "Back to To sort" on rows sorted as ignored/linked (decide sort undo).
+   and "Back to To sort" on rows whose sortState is income, ignored or
+   linked (decide sort undo). The merchant name opens the row's drawer,
+   which carries the same undo (R22).
    Transfers keep the old "Paid card — $X" marker style.
 
    Fee rows (id fee:<id>) are derived on the server and cannot be decided
@@ -115,7 +117,7 @@
   }
 
   function canUndoSort(r) {
-    return r.kind === 'ignored' && (r.linkedTo || /^(Ignored by you|Linked to a charge|Marked as linked)/.test(String(r.reason || '')));
+    return r.sortState === 'income' || r.sortState === 'ignored' || r.sortState === 'linked';
   }
 
   function undoSort(r) {
@@ -175,7 +177,8 @@
     var off = r.kind === 'excluded';
 
     var merchant = el('td', { class: 'cell-merchant', title: r.reason || null }, [
-      el('span', { class: 'merchant-name' }, u.merchantOf(r)),
+      el('button', { type: 'button', class: 'merchant-name link-btn tx-open', 'aria-label': 'Show ' + u.merchantOf(r) + ' in a drawer',
+        onclick: function () { u.openTx(data, r.id, u.merchantOf(r)); } }, u.merchantOf(r)),
       r.memo != null && r.memo !== '' ? el('span', { class: 'merchant-raw' }, '“' + String(r.memo) + '”') : (r.name && r.name !== u.merchantOf(r) ? el('span', { class: 'merchant-raw' }, String(r.name)) : null),
       el('span', { class: 'row-reason' }, String(r.reason || '')),
       pendingChip(r)
@@ -190,6 +193,7 @@
       cat = el('td', { class: 'cell-category' });
       cat.appendChild(el('span', { class: 'income-source' }, String(r.incomeSourceName || 'Other income')));
       cat.appendChild(nameIncome(cat, r));
+      if (canUndoSort(r)) cat.appendChild(undoSort(r));
     } else if (r.kind === 'to_sort') {
       cat = el('td', { class: 'cell-category' }, el('a', { class: 'link-btn', href: '#/finance/to-sort' }, 'Sort it'));
     } else if (canUndoSort(r)) {

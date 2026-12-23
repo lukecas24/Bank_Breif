@@ -354,6 +354,7 @@
     return el('div', { class: 'banner card' }, [
       el('p', null, 'Move ' + n + ' transaction' + (n === 1 ? '' : 's') + ' from this browser into Bank Brief'),
       el('p', { class: 'card-meta' }, 'They go into a CSV-only account named “' + ACCOUNT_NAME + '”. Rows already there are skipped; possible duplicates go to To sort. The old copy in this browser is cleared once everything is saved.'),
+      el('p', { class: 'card-meta banner-warn' }, 'That account is separate from your linked banks, so months that overlap a linked bank may show twice. Exclude the extra rows in the Ledger.'),
       mig.error ? el('p', { class: 'sort-alert', role: 'alert' }, mig.error) : null,
       el('div', { class: 'sort-actions' }, [go,
         el('button', { type: 'button', class: 'btn btn-quiet', disabled: mig.running, onclick: function () { mig.dismissed = true; FD.router.render(); } }, 'Not now')])

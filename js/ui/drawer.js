@@ -3,6 +3,9 @@
 
    FD.ui.drawer.open({ title, total, rows: [{ date, merchant, account, amount,
                                              net, reason, kind }] })
+   A row may carry action: { label, run() → Promise } (one undo per row,
+   R22); the drawer then shows an action column and disables the button
+   while it runs.
    The footer shows Σ net (summed in cents). It must equal `total`; if it
    ever does not, the drawer says so instead of hiding it.
    All row fields are untrusted and go in via textContent.
@@ -35,7 +38,18 @@
     if (c.prev && c.prev.focus) c.prev.focus();
   }
 
-  function row(r) {
+  function actionCell(r) {
+    var a = r.action;
+    if (!a || typeof a.run !== 'function') return el('td', { class: 'cell-action' });
+    var b = el('button', { type: 'button', class: 'btn btn-sm drawer-undo' }, String(a.label || 'Undo'));
+    b.addEventListener('click', function () {
+      b.disabled = true;
+      Promise.resolve().then(a.run).catch(function () { b.disabled = false; });
+    });
+    return el('td', { class: 'cell-action' }, b);
+  }
+
+  function row(r, withActions) {
     var amount = Number(r.amount) || 0;
     var net = Number(r.net) || 0;
     var kind = String(r.kind || '');
@@ -48,7 +62,8 @@
       el('td', { class: 'cell-account' }, String(r.account || '')),
       el('td', { class: 'cell-kind' }, kind ? el('span', { class: 'kind-chip kind-' + kind.replace(/[^a-z_]/g, '') }, KIND_LABEL[kind] || kind) : null),
       el('td', { class: 'cell-amount' }, ui.signedMoney(amount)),
-      el('td', { class: 'cell-amount cell-net' }, ui.money(net))
+      el('td', { class: 'cell-amount cell-net' }, ui.money(net)),
+      withActions ? actionCell(r) : null
     ]);
   }
 
@@ -59,6 +74,7 @@
       return String(b.date || '').localeCompare(String(a.date || ''));
     });
     var sum = sumNet(rows);
+    var withActions = rows.some(function (r) { return r.action; });
     var hasTotal = opts.total != null && isFinite(Number(opts.total));
     var mismatch = hasTotal && cents(sum) !== cents(opts.total);
     if (mismatch && global.console) global.console.warn('drawer: Σ net', sum, '≠ total', opts.total);
@@ -73,9 +89,10 @@
             el('th', { scope: 'col' }, 'Account'),
             el('th', { scope: 'col' }, 'Kind'),
             el('th', { scope: 'col', class: 'cell-amount' }, 'Amount'),
-            el('th', { scope: 'col', class: 'cell-amount' }, 'Counts')
+            el('th', { scope: 'col', class: 'cell-amount' }, 'Counts'),
+            withActions ? el('th', { scope: 'col', class: 'cell-action' }, el('span', { class: 'sr-only' }, 'Undo')) : null
           ])),
-          el('tbody', null, rows.map(row))
+          el('tbody', null, rows.map(function (r) { return row(r, withActions); }))
         ]))
       : ui.components.emptyState('No transactions behind this figure.');
 
@@ -118,5 +135,5 @@
     return { close: close, sum: sum, mismatch: mismatch };
   }
 
-  global.FD.ui.drawer = { open: open, close: close, sumNet: sumNet };
+  global.FD.ui.drawer = { open: open, close: close, sumNet: sumNet, isOpen: function () { return !!current; } };
 })(window);

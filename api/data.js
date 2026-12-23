@@ -10,13 +10,16 @@ const LA = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', y
 const laDate = (ms) => LA.format(new Date(ms)); // YYYY-MM-DD
 
 // Explicit field picks only; Tx has no memo column, and Venmo notes land in `name`.
-function pickRow(r, linkedTo, reimbursedBy) {
+// sortState / excluded / userCategory are Luke's own decisions, so the UI can offer undo (R22).
+const decisionOf = (decisions, id) => (decisions instanceof Map ? decisions.get(id) : Array.isArray(decisions) ? decisions.find((d) => (d.txId ?? d.id) === id) : undefined);
+function pickRow(r, linkedTo, reimbursedBy, d) {
   return {
     id: r.id, accountId: r.accountId, date: r.date, name: r.name, merchantName: r.merchantName ?? null,
     counterpartyName: r.counterpartyName ?? null, memo: r.accountRole === 'venmo' ? r.name ?? null : null,
     amount: r.amount, pending: !!r.pending, kind: r.kind, category: r.category ?? null, net: r.net,
     reason: r.reason, incomeSourceName: r.incomeSourceName ?? null, pairId: r.pairId ?? null,
     linkedTo: linkedTo ?? null, reimbursedBy: reimbursedBy ?? [],
+    sortState: d?.sortState ?? null, excluded: !!d?.excluded, userCategory: d?.userCategory ?? null,
   };
 }
 
@@ -51,9 +54,9 @@ export function makeHandler(deps) {
         if (!reimbursedBy.has(l.chargeTxId)) reimbursedBy.set(l.chargeTxId, []);
         reimbursedBy.get(l.chargeTxId).push({ venmoTxId: l.venmoTxId, amount: v.amount });
       }
-      const out = rows.map((x) => pickRow(x, linkedTo.get(x.id), reimbursedBy.get(x.id)));
+      const out = rows.map((x) => pickRow(x, linkedTo.get(x.id), reimbursedBy.get(x.id), decisionOf(decisions, x.id)));
       const toSort = rows.filter((x) => x.kind === 'to_sort').map((x) => ({
-        ...pickRow(x, null, []),
+        ...pickRow(x, null, [], decisionOf(decisions, x.id)),
         suggestions: x.amount > 0 ? suggestCharges(x, rows) : [],
       }));
 

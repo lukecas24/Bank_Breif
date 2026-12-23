@@ -298,6 +298,68 @@ test('to sort: Income with a name, Ignore, and the CSV review pair', async () =>
   assert.equal(b.$('to-sort-badge').hidden, true);
 });
 
+test('R22: mark a deposit Income, then undo it from the drawer: it is back in To sort', async () => {
+  const b = await ready({ hash: '#/finance/to-sort' });
+  const rent = b.$('main').findAll((n) => /sort-card--in/.test(n.className)).find((c) => c.textContent.includes('Sam Lee'));
+  byText(rent, 'BUTTON', 'Income').dispatch('click');
+  await settle();
+  let data = b.FD.app.state.data;
+  assert.equal(data.rows.find((r) => r.id === 'v2').kind, 'income');
+  assert.equal(data.rows.find((r) => r.id === 'v2').sortState, 'income');
+  assert.ok(!data.toSort.some((r) => r.id === 'v2'));
+  const before = data.dashboard.income.month.total;
+
+  await go(b, '#/finance/dashboard');
+  b.$('main').find((n) => n.className === 'hero-number income').parentNode.dispatch('click');
+  let layer = drawerLayer(b.win);
+  const undoRow = layer.findAll((n) => n.tagName === 'TR').find((tr) => tr.textContent.includes('Sam Lee'));
+  const undo = byText(undoRow, 'BUTTON', 'Back to To sort');
+  assert.ok(undo, 'undo offered on the sorted deposit');
+  assert.equal(layer.findAll((n) => /drawer-undo/.test(n.className)).length, 1, 'payroll (rule income) has no undo');
+  const gets = b.calls.filter((c) => c.url.startsWith('/api/data')).length;
+  undo.dispatch('click');
+  await settle();
+
+  assert.deepEqual(b.calls.filter((c) => c.url === '/api/decide').at(-1).body, { type: 'sort', txId: 'v2', action: 'undo' });
+  assert.equal(b.calls.filter((c) => c.url.startsWith('/api/data')).length, gets + 1, 'R7 re-fetch');
+  data = b.FD.app.state.data;
+  assert.ok(data.toSort.some((r) => r.id === 'v2'), 'back in To sort');
+  assert.equal(data.dashboard.income.month.total, before - 65);
+  layer = drawerLayer(b.win);
+  assert.ok(layer, 'drawer re-opened from the fresh body');
+  assert.ok(!layer.textContent.includes('Sam Lee'));
+  assert.equal(layer.find((n) => n.className === 'drawer-warn'), null);
+  assert.equal(layer.find((n) => n.className === 'drawer-sum').textContent, b.FD.ui.money(before - 65));
+  assert.equal(b.$('main').find((n) => n.className === 'hero-number income').textContent, b.FD.ui.money(before - 65));
+  await go(b, '#/finance/to-sort');
+  assert.ok(b.$('main').findAll((n) => /sort-card--in/.test(n.className)).some((c) => c.textContent.includes('Sam Lee')));
+});
+
+test('R22: Include again from a Ledger row drawer; no Reset category (decide cannot clear one)', async () => {
+  const b = await ready({ hash: '#/finance/ledger' });
+  const tr = (id) => b.$('main').find((n) => n.tagName === 'TR' && n.getAttribute('data-id') === id);
+  const sel = tr('c2').find((n) => n.tagName === 'SELECT');
+  sel.value = 'travel';
+  sel.dispatch('change');
+  await settle();
+  tr('c1').find((n) => n.className === 'x-btn').dispatch('click');
+  await settle();
+  tr('c1').find((n) => /tx-open/.test(n.className)).dispatch('click');
+  let layer = drawerLayer(b.win);
+  byText(layer, 'BUTTON', 'Include again').dispatch('click');
+  await settle();
+  assert.deepEqual(b.calls.filter((c) => c.url === '/api/decide').at(-1).body, { type: 'exclude', txId: 'c1', excluded: false });
+  layer = drawerLayer(b.win);
+  assert.ok(layer.find((n) => /kind-chip kind-spending/.test(n.className)), 'drawer shows the fresh row');
+  assert.equal(layer.findAll((n) => /drawer-undo/.test(n.className)).length, 0);
+  assert.equal(b.FD.app.state.data.rows.find((r) => r.id === 'c1').kind, 'spending');
+  assert.ok(!/is-off/.test(tr('c1').className || ''));
+
+  tr('c2').find((n) => /tx-open/.test(n.className)).dispatch('click');
+  assert.equal(b.FD.app.state.data.rows.find((r) => r.id === 'c2').userCategory, 'travel');
+  assert.equal(drawerLayer(b.win).findAll((n) => /drawer-undo/.test(n.className)).length, 0, 'no Reset category');
+});
+
 test('ledger: kind badge, pending, reason on hover, Paid card marker, category, name income, no controls on fees', async () => {
   const srv = server();
   srv.repo.s.accounts.push({ id: 'ven2', itemId: 'i1', name: 'Venmo 2', role: 'venmo', hidden: false });
@@ -398,6 +460,7 @@ test('§9.5 migration: banner, /api/csv into "Imported from browser", exclusions
   const b = await ready({ storage });
   const banner = b.$('main').find((n) => /banner/.test(n.className));
   assert.ok(banner.textContent.includes('Move 5 transactions from this browser into Bank Brief'));
+  assert.match(banner.textContent, /separate from your linked banks, so months that overlap a linked bank may show twice\. Exclude the extra rows/);
   byText(banner, 'BUTTON', 'Move them').dispatch('click');
   await settle(10);
 

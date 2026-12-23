@@ -188,3 +188,9 @@
   .csv-pair { grid-template-columns: 1fr; }
   .sort-head { flex-direction: column; }
 }
+
+/* R22: undo from the drawer; the Ledger merchant opens the row's drawer. */
+.tx-open { text-decoration: none; font-weight: 500; text-align: left; }
+.tx-open:hover { text-decoration: underline; }
+.drawer-undo { white-space: nowrap; }
+.banner-warn { color: var(--text); }
