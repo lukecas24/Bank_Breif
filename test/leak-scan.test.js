@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/leak-scan.js', import.meta.url));
 // Built from parts so this file itself never contains a match for the scanner's regexes.
-const FAKE_TOKEN = 'access-' + 'sandbox-0000-test';
+const FAKE_TOKEN = 'access-' + 'sandbox-00000000-0000-0000-0000-000000000000';
 const FAKE_SECRET = 'plaid-secret-' + 'abcdef123456';
 const GIT_ENV = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' };
 
@@ -32,9 +32,9 @@ test('fake access token in a served file and in history -> exit 1, locations onl
   try {
     const r = run(dir);
     assert.equal(r.status, 1);
-    assert.match(r.stdout, /pattern #7 \(access-token regex\): 2/);
+    assert.match(r.stdout, /pattern #7 \(plaid-access-token\): 2/);
     assert.match(r.stdout, /app\.js:1/);
-    assert.ok(!r.stdout.includes(FAKE_TOKEN) && !r.stdout.includes('0000'));
+    assert.ok(!r.stdout.includes(FAKE_TOKEN) && !r.stdout.includes('00000000'));
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -73,5 +73,14 @@ test('real encrypted-token format and a leaking response file/log are caught', a
     assert.equal(r.status, 1);
     assert.match(r.stdout, /pattern #8 \(encrypted-token regex\): 1\n\s+responses:a\.json:1/);
     assert.match(r.stdout, /pattern #1 \(PLAID_SECRET\): 1\n\s+logs:logs\.txt:2/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('short placeholder access-sandbox-abc does not hit', async () => {
+  const dir = await repo({ 'a.js': "const t = 'access-' + '';\n// access-sandbox-abc and access-sandbox-0000-\n" });
+  try {
+    const r = run(dir);
+    assert.equal(r.status, 0, r.stdout);
+    assert.match(r.stdout, /pattern #7 \(plaid-access-token\): 0/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });

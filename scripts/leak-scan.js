@@ -18,10 +18,10 @@ const SELF_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..
 const NAMES = ['PLAID_SECRET', 'PLAID_CLIENT_ID', 'SUPABASE_SECRET_KEY', 'SESSION_SECRET', 'TOKEN_ENC_KEY', 'CRON_SECRET'];
 // Encrypted-token format from lib/crypto.js is v1:iv:tag:ct, base64 parts. iv = 12 bytes
 // (16 chars, no padding), tag = 16 bytes (22 chars + '=='), ct = at least 1 byte (>= 2 chars).
-// The brief's looser /v1:[A-Za-z0-9+/=]+:/ would also match any "v1:" followed by a short
+// (Pattern 7 is the real Plaid shape: access-<env>-<uuid>.) The brief's looser /v1:[A-Za-z0-9+/=]+:/ would also match any "v1:" followed by a short
 // base64-ish word and a colon, so it is tightened to the real segment lengths.
 const REGEXES = [
-  ['access-token regex', /access-(sandbox|production)-[0-9a-f-]+/],
+  ['plaid-access-token', /access-(sandbox|production)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/],
   ['encrypted-token regex', /v1:[A-Za-z0-9+/]{16}:[A-Za-z0-9+/]{22}==:[A-Za-z0-9+/]{2,}={0,2}/],
 ];
 
