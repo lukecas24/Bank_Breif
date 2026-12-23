@@ -33,3 +33,8 @@ test('lock-token migration revokes new functions from public roles', () => {
   assert.match(m, /revoke all on function public\.app_try_lock\(text, int, text\) from public, anon, authenticated/i);
   assert.match(m, /revoke all on function public\.app_unlock\(text, text\) from public, anon, authenticated/i);
 });
+
+test('sequences migration revokes every public sequence from anon and authenticated', () => {
+  const m = readFileSync(new URL('../supabase/migrations/20261223000000_revoke_sequences.sql', import.meta.url), 'utf8');
+  assert.match(m, /^revoke all on all sequences in schema public from anon, authenticated;$/im);
+});
