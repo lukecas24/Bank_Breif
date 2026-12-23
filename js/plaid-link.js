@@ -12,7 +12,8 @@
    so an existing item matches when its institution NAME equals
    metadata.institution.name (case/space-insensitive) and at least one
    account mask overlaps (or either side has no masks). The user confirms
-   before linking it again.
+   before linking it again. If GET /api/items fails, the public token is
+   kept and the user is asked whether to link without the check.
 
    FD.plaidLink.resume(receivedRedirectUri) is the OAuth-return path: the last
    link token is kept server-side (app_state 'link_token:last', R18).
@@ -85,6 +86,19 @@
         body: [
           (dup.institutionName || 'This bank') + ' is already linked' + (masks ? ' (' + masks + ')' : '') + '.',
           'Linking it again creates a second connection to the same accounts and uses another of your Plaid connection slots. To fix a broken connection, use Re-login instead.'
+        ],
+        confirmLabel: 'Link anyway',
+        cancelLabel: 'Don’t link'
+      });
+    }, function () {
+      /* The list could not be fetched. Keep the public token (Link will not
+         hand it out again) and let the user decide, in the same dialog,
+         whether to go ahead without the duplicate check. */
+      return ui.confirm({
+        title: 'Link without the duplicate check?',
+        body: [
+          'Bank Brief could not load your existing connections, so it cannot check whether this bank is already linked.',
+          'Linking a bank twice creates a second connection and uses another of your Plaid connection slots.'
         ],
         confirmLabel: 'Link anyway',
         cancelLabel: 'Don’t link'

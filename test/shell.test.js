@@ -251,3 +251,38 @@ test('oauth-return: an expired or missing token (404) says so and links nothing'
   assert.match(msg.textContent, /expired/);
   assert.ok(!calls.some((c) => c.method === 'POST'));
 });
+
+test('Link onSuccess: GET /api/items failing keeps the public token and asks first; yes exchanges, no exits', async () => {
+  const run = async (answer) => {
+    const calls = [];
+    const win = makeWindow({
+      fetch: async (url, init) => {
+        calls.push({ url, method: init.method, body: init.body });
+        if (url === '/api/link-token') return json(200, { link_token: 'link-sandbox-abc' });
+        if (url === '/api/items') return json(500, { error: 'items failed' });
+        if (url === '/api/exchange') return json(200, { itemId: 'item9' });
+        return json(404, { error: 'not found' });
+      },
+    });
+    win.Plaid = { create(cfg) { return { open() { cfg.onSuccess('public-sandbox-1', { institution: { name: 'Bank' }, accounts: [] }); }, destroy() {} }; } };
+    const toast = win.document.createElement('div'); toast.id = 'toast'; win.document.body.appendChild(toast);
+    loadScripts(win, ['js/ui/theme.js', 'js/api.js', 'js/ui/components.js', 'js/plaid-link.js']);
+    const p = win.FD.plaidLink.open({});
+    for (let i = 0; i < 6; i++) await tick();
+    const modal = win.document.body.find((n) => n.className === 'modal');
+    assert.ok(modal, 'asks before linking');
+    assert.match(modal.textContent, /Link without the duplicate check\?/);
+    assert.ok(!calls.some((c) => c.url === '/api/exchange'), 'nothing exchanged yet');
+    const btn = modal.find((n) => n.tagName === 'BUTTON' && n.textContent === (answer ? 'Link anyway' : 'Don’t link'));
+    btn.dispatch('click');
+    const out = await p;
+    return { out, calls };
+  };
+  const yes = await run(true);
+  assert.equal(yes.out.status, 'linked');
+  const ex = yes.calls.find((c) => c.url === '/api/exchange');
+  assert.equal(ex.body, '{"public_token":"public-sandbox-1"}');
+  const no = await run(false);
+  assert.equal(no.out.status, 'cancelled');
+  assert.ok(!no.calls.some((c) => c.url === '/api/exchange'));
+});
